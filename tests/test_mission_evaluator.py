@@ -140,7 +140,7 @@ class TestReachAltitude:
         )
         assert result[0].completed is True
 
-    def test_zero_minimum_always_passes(self):
+    def test_zero_minimum_still_requires_liftoff(self):
         mission = Mission(
             id="easy",
             title="Easy",
@@ -151,7 +151,9 @@ class TestReachAltitude:
         result = _make_evaluator({"easy": mission}).evaluate(
             _make_request(), tel, MissionAssignment(mission_ids=("easy",))
         )
-        assert result[0].completed is True
+        assert result[0].completed is False
+        assert result[0].reward == 0
+        assert result[0].explanation == "No liftoff."
 
 
 # ═══════════════════════════════════════════════════════════════════════

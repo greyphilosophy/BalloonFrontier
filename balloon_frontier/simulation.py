@@ -281,6 +281,22 @@ def _apply_open_venting(state: SimulationState, dt: float) -> None:
         )
 
 
+def _step_drag(speed: float, magnitude: float, mass: float, dt: float) -> float:
+    """Drag opposes motion relative to the air and cannot reverse it alone.
+
+    For very light craft the explicit drag impulse can exceed the entire
+    relative momentum. In that case integrate dv/dt = -k v |v| / m exactly
+    for the drag contribution with the current area and density held fixed.
+    """
+    if speed == 0 or mass <= 0:
+        return 0.0
+    momentum = mass * abs(speed)
+    impulse = magnitude * dt
+    if impulse > momentum:
+        magnitude /= 1.0 + impulse / momentum
+    return -math.copysign(magnitude, speed)
+
+
 def _bounded_station_keeping_force(
     vx_mps: float,
     passive_force_N: float,
@@ -336,8 +352,8 @@ def simulation_step(state: SimulationState, dt: float = 0.1) -> dict:
         state.envelope.drag_coefficient,
         area_m2,
     )
-    drag_x_sign = -1.0 if v_rel_x_mps > 0 else (1.0 if v_rel_x_mps < 0 else 0.0)
-    F_drag_x = F_drag_x_mag * drag_x_sign
+    total_mass = state.total_mass()
+    F_drag_x = _step_drag(v_rel_x_mps, F_drag_x_mag, total_mass, dt)
 
     weather_pressure_scale = getattr(state.envelope, "weather_pressure_modifier", 1.0)
     weather_solar_mod = getattr(state.envelope, "weather_solar_modifier", 1.0)
@@ -354,11 +370,9 @@ def simulation_step(state: SimulationState, dt: float = 0.1) -> dict:
         state.envelope.drag_coefficient,
         area_m2,
     )
-    drag_y_sign = -1.0 if v_rel_y_mps > 0 else (1.0 if v_rel_y_mps < 0 else 0.0)
-    F_drag_vertical = F_drag_y_mag * drag_y_sign
+    F_drag_vertical = _step_drag(v_rel_y_mps, F_drag_y_mag, total_mass, dt)
     F_net = F_buoy + F_drag_vertical - F_weight
 
-    total_mass = state.total_mass()
     if total_mass > 0:
         acceleration_y = F_net / total_mass
         control_force_x = _bounded_station_keeping_force(
@@ -558,7 +572,8 @@ def run_simulation(
         if state.landed or state.crashed:
             break
         tick = simulation_step(state, dt)
-        if step_interval is None or tick["time_s"] >= next_sample:
+        # Touchdown can fall between two scheduled samples. Preserve it once.
+        if state.landed or state.crashed or step_interval is None or tick["time_s"] >= next_sample:
             telemetry.append(tick)
             if step_interval is not None:
                 next_sample += step_interval

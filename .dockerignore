@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!package.json
+!package-lock.json
+!balloon_frontier/
+!data/
+!web/
+**/__pycache__
+web/dist

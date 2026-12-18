@@ -9,6 +9,7 @@ records recovery lessons that emerge from the resulting forces.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from balloon_frontier.power import (
     battery_energy_after_step,
@@ -47,10 +48,11 @@ def run_powered_simulation(
     total_time_s: float = 60.0,
     max_steps: int = 10000,
     step_interval: float | None = None,
+    before_step: Callable[[SimulationState, float, bool], None] | None = None,
 ) -> PoweredSimulationResult:
     """Run shared physics with finite electrical energy and control inputs."""
     payload_ids = tuple(payload_ids)
-    if not _needs_power_shell(payload_ids):
+    if before_step is None and not _needs_power_shell(payload_ids):
         telemetry = run_passive_simulation(
             state,
             dt=dt,
@@ -125,6 +127,8 @@ def run_powered_simulation(
         ):
             recovery_problem_detected = True
 
+        if before_step is not None:
+            before_step(state, dt, battery_active)
         tick = simulation_step(state, dt)
         horizontal_force_N = float(tick.get("control_force_x_N", 0.0))
         electrical_power_w = 0.0
@@ -156,7 +160,8 @@ def run_powered_simulation(
         tick["vertical_control_force_N"] = vertical_force_N
         tick["returning"] = returning
 
-        if step_interval is None or tick["time_s"] >= next_sample:
+        # Touchdown can fall between two scheduled samples. Preserve it once.
+        if state.landed or state.crashed or step_interval is None or tick["time_s"] >= next_sample:
             telemetry.append(tick)
             if step_interval is not None:
                 next_sample += step_interval
@@ -170,7 +175,7 @@ def run_powered_simulation(
         notes.append(
             "Battery depleted; powered flight and electrical heating shut down."
         )
-    if recovery_problem_detected:
+    if recovery_problem_detected and not state.landed:
         notes.append(
             "Recovery problem: at the commanded return, the aircraft remained positively buoyant with quadcopter vertical thrust already at minimum. Without a way to reduce lift, it could not command a descent."
         )
