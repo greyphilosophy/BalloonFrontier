@@ -137,16 +137,20 @@ class FlightService:
         )
         self.atmosphere_provider = atmosphere_provider
 
-    def prepare(self, launch_request: LaunchRequest) -> LaunchPreparation:
+    def prepare(
+        self, launch_request: LaunchRequest, *, weather_seed: int | None = None,
+        assign_missions: bool = True,
+    ) -> LaunchPreparation:
         req = launch_request
         wind_site_id = req.launch_site_id
         payload_keys = list(req.payload_ids) if req.payload_ids else []
-        weather_seed = seed_from_game_state(
-            gas=req.gas_id,
-            envelope=req.envelope_id,
-            payloads=payload_keys,
-            site=req.launch_site_id,
-        )
+        if weather_seed is None:
+            weather_seed = seed_from_game_state(
+                gas=req.gas_id,
+                envelope=req.envelope_id,
+                payloads=payload_keys,
+                site=req.launch_site_id,
+            )
         weather = generate_weather(
             site=req.launch_site_id,
             gas=req.gas_id,
@@ -177,7 +181,7 @@ class FlightService:
             mission_count=mission_count,
             selected_payloads=payload_keys,
             launch_site=req.launch_site_id,
-        )
+        ) if assign_missions else {}
         weather_impacts = weather_impact_on_flight(weather) if weather else {}
         return LaunchPreparation(
             request=req,
@@ -204,32 +208,38 @@ class FlightService:
         with use_atmosphere(provider):
             return self._run_prepared(launch_request, prep, provider)
 
-    def _run_prepared(
-        self,
-        launch_request: LaunchRequest,
-        prep: LaunchPreparation,
-        provider: AtmosphereProvider | None,
-    ) -> FlightOutcome:
+    @staticmethod
+    def simulate(prep: LaunchPreparation, seconds: float, *, step_interval=None, before_step=None):
+        """Use the prepared atmosphere and power model for every flight UI."""
         sim_state = (
             _state_with_weather_impacts(prep.sim_state, prep.weather_impacts)
             if prep.weather
             else prep.sim_state
         )
 
+        with use_atmosphere(prep.atmosphere_provider):
+            return run_powered_simulation(
+                sim_state,
+                payload_ids=tuple(prep.request.payload_ids),
+                dt=0.1,
+                total_time_s=seconds,
+                max_steps=int(seconds / 0.1),
+                step_interval=step_interval,
+                before_step=before_step,
+            )
+
+    def _run_prepared(
+        self,
+        launch_request: LaunchRequest,
+        prep: LaunchPreparation,
+        provider: AtmosphereProvider | None,
+    ) -> FlightOutcome:
         safety_notes = safety_notes_for_request(launch_request)
         assignment_dict = prep.mission_assignment or {}
         is_mission = bool(assignment_dict.get("mission_ids"))
         max_time = self.mission_sim_time if is_mission else self.default_sim_time
-        max_steps = int(max_time / 0.1)
         step_interval = self.mission_step_interval if is_mission else None
-        powered_result = run_powered_simulation(
-            sim_state,
-            payload_ids=tuple(launch_request.payload_ids),
-            dt=0.1,
-            total_time_s=max_time,
-            max_steps=max_steps,
-            step_interval=step_interval,
-        )
+        powered_result = self.simulate(prep, max_time, step_interval=step_interval)
         telemetry = list(powered_result.telemetry)
         flight_notes = powered_result.flight_notes
 
@@ -260,6 +270,11 @@ class FlightService:
             payload_count,
             duration_s,
         )
+        ground = launch_request.site.altitude_m
+        airborne = peak_altitude_m > ground + 0.001
+        if not airborne:
+            score = 0.0
+            flight_notes = ("No liftoff. Check lift and payload mass.",)
         mission_results = self.mission_evaluator.evaluate(
             request=launch_request,
             telemetry=tuple(points),
@@ -281,8 +296,8 @@ class FlightService:
                 launch_request=launch_request,
             ),
             score=score,
-            medal_name=medal_tier_to_string(peak_altitude_m),
-            medal_emoji=get_medal_emoji(peak_altitude_m),
+            medal_name=medal_tier_to_string(peak_altitude_m if airborne else 0),
+            medal_emoji=get_medal_emoji(peak_altitude_m if airborne else 0),
             weather=prep.weather,
             mission_assignment=mission_assignment,
             mission_results=mission_results,

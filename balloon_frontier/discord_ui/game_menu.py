@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 
 import discord
@@ -40,6 +41,18 @@ class _ModeButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await self.parent_view.select_mode(interaction, self.mode)
+
+
+class _WorkshopButton(discord.ui.Button):
+    def __init__(self) -> None:
+        super().__init__(
+            label="Flight Workshop",
+            style=discord.ButtonStyle.primary,
+            custom_id="flight_workshop",
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.launch_activity()
 
 
 class _HowToPlayButton(discord.ui.Button):
@@ -484,6 +497,8 @@ class GameModeView(discord.ui.View):
         self.add_item(_HowToPlayButton(self))
         for mode in list_game_modes():
             self.add_item(_ModeButton(mode, self))
+        if os.getenv("BF_ACTIVITY_ENABLED") == "1":
+            self.add_item(_WorkshopButton())
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return bool(interaction.user and str(interaction.user.id) == self.player_id)

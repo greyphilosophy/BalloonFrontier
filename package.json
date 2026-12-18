@@ -1,0 +1,17 @@
+{
+  "name": "balloon-frontier",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild web/activity.js --bundle --minify --format=esm --outfile=web/dist/activity.js",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@discord/embedded-app-sdk": "2.5.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "esbuild": "0.28.2",
+    "prettier": "3.10.3"
+  }
+}

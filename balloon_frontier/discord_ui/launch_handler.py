@@ -147,6 +147,7 @@ def run_simulation(
         for t in tel_full
     ]
     flight_time = tel_full[-1]["time_s"]
+    airborne = peak_alt > launch_altitude_m + 0.001
     summary = {
         "peak_altitude": peak_alt,
         "burst": any(t.get("burst", False) for t in tel_full),
@@ -154,9 +155,9 @@ def run_simulation(
         "crashed": any(t.get("crashed", False) for t in tel_full),
         "time_of_flight": flight_time,
         "payload_count": 1,
-        "score": calculate_flight_score(peak_alt, 1, flight_time),
-        "medal": medal_tier_to_string(peak_alt),
-        "medal_emoji": get_medal_emoji(peak_alt),
+        "score": calculate_flight_score(peak_alt, 1, flight_time) if airborne else 0.0,
+        "medal": medal_tier_to_string(peak_alt if airborne else 0),
+        "medal_emoji": get_medal_emoji(peak_alt if airborne else 0),
     }
     if mission_assignment:
         summary.update(

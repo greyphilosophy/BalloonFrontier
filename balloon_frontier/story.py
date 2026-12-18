@@ -77,7 +77,7 @@ SUMMER_HOBBYIST_CHAPTER = StoryChapter(
     ),
     mission_id=EDGE_OF_SPACE_MISSION_ID,
     primary_objective=(
-        "Send a camera to at least 30 km and return usable footage of Earth's curvature."
+        "From Open Field, send a camera to at least 30 km and return usable footage of Earth's curvature."
     ),
     bonus_challenges=("Stable footage", "Controlled recovery"),
     future_challenges=(
@@ -100,10 +100,10 @@ COLLEGE_METEOROLOGY_CHAPTER = StoryChapter(
     ),
     mission_id=ATMOSPHERIC_RIVER_MISSION_ID,
     primary_objective=(
-        "Carry weather instruments through the troposphere and recover a vertical "
+        "Launch the Weather Sensor from Open Field, reach 18 km and recover a vertical "
         "profile of wind, temperature, and pressure."
     ),
-    bonus_challenges=("Reach 18 km", "Recover the instruments"),
+    bonus_challenges=(),
 )
 
 

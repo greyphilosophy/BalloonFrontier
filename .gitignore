@@ -3,3 +3,10 @@ __pycache__
 
 # Kanban worktrees
 .worktrees/
+
+node_modules/
+web/dist/
+test-results/
+playwright-report/
+.pytest_cache/
+.coverage

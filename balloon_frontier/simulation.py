@@ -558,7 +558,8 @@ def run_simulation(
         if state.landed or state.crashed:
             break
         tick = simulation_step(state, dt)
-        if step_interval is None or tick["time_s"] >= next_sample:
+        # Touchdown can fall between two scheduled samples. Preserve it once.
+        if state.landed or state.crashed or step_interval is None or tick["time_s"] >= next_sample:
             telemetry.append(tick)
             if step_interval is not None:
                 next_sample += step_interval

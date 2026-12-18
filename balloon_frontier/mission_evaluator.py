@@ -136,6 +136,10 @@ class MissionEvaluator:
                 ))
                 continue
 
+            if mission.objectives and peak_altitude <= request.site.altitude_m + 0.001:
+                results.append(MissionResult(mission_id, False, 0, "No liftoff."))
+                continue
+
             completed = self._check_mission_completion(
                 mission=mission,
                 peak_altitude=peak_altitude,

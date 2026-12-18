@@ -1,6 +1,19 @@
 # 🎈 Balloon Frontier
 
-A playable balloon building simulator with realistic physics, CLI game interface, and Discord bot integration.
+Build and fly balloons in your browser, as a Discord Activity, in a terminal or through the Discord bot.
+
+## Play the Flight Workshop
+
+With Python 3.12 and a virtual environment active, run the following from the repository root.
+
+```sh
+python -m pip install -r requirements.txt
+python -m balloon_frontier.web
+```
+
+Open [the workshop](http://127.0.0.1:8080). The first flight shows a balloon climbing too quickly to keep the Sun on the horizon. Change the water bottle timer, launch again and compare the two paths. Try wiring the camera to the drain.
+
+[Play guide, Docker deployment and Discord Activity setup](docs/workshop.md) · [Design principles](docs/workshop.md#design-principles)
 
 ## Features
 

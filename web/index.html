@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#25203d" />
+    <title>Balloon Frontier · Flight Workshop</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/game.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap row">
+        <div class="brand">
+          <svg width="34" height="44" viewBox="0 0 38 50" aria-hidden="true">
+            <path fill="#f9ba66" d="M17 39Q-9 15 7 5Q19-3 31 5Q47 15 21 39Z" />
+            <path fill="#f47454" d="M17 39Q-1 0 19 2Q39 0 21 39Z" />
+            <path fill="#ffdd90" d="M18 39Q12 1 19 2Q26 1 20 39Z" />
+            <path stroke="#ffdfb7" fill="none" d="M15 37l2 7m6-7-2 7" />
+            <rect x="15" y="43" width="8" height="6" rx="1" fill="#ffa26a" />
+          </svg>
+          <div>
+            Balloon Frontier<small id="platform">Flight workshop</small>
+          </div>
+        </div>
+        <nav>
+          <button id="journal">Logbook</button
+          ><button id="library">Blueprints</button>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <div role="status" id="notice" hidden></div>
+      <section class="intro">
+        <div>
+          <label class="eyebrow" for="mission">Field assignment</label>
+          <select id="mission" disabled></select>
+        </div>
+        <p id="brief">Preparing the launch pad…</p>
+      </section>
+      <div class="layout">
+        <section id="flight" class="card">
+          <div class="scene">
+            <canvas id="scene" aria-label="Flight replay"></canvas>
+            <div class="hud row">
+              <button id="view" title="Switch between horizon and flight path">
+                Horizon ⇄</button
+              ><span id="alt"></span>
+            </div>
+            <div class="hud lower row">
+              <span id="phase"></span><span id="remaining"></span>
+            </div>
+          </div>
+          <div class="inset">
+            <div class="row controls">
+              <button class="solid" id="play" disabled>Replay</button>
+              <div>
+                <input
+                  id="seek"
+                  type="range"
+                  min="0"
+                  max="0"
+                  value="0"
+                  aria-label="Replay time"
+                />
+                <div class="row micro">
+                  <span id="clock"></span><span id="streak"></span>
+                </div>
+              </div>
+            </div>
+            <div class="row verdict">
+              <h2 id="score">Flight recorder</h2>
+              <b id="status" aria-live="polite"></b>
+            </div>
+            <p id="lesson">Choose an assignment to begin.</p>
+            <div class="row actions">
+              <button id="save" disabled>Save flight</button
+              ><button id="share" disabled>Share challenge</button
+              ><button id="next" hidden>Next →</button>
+            </div>
+          </div>
+        </section>
+        <form class="card" id="workshop">
+          <fieldset disabled>
+            <legend class="sr">Balloon design</legend>
+            <div class="row">
+              <h2>Workshop</h2>
+              <button type="button" class="link" id="reset">
+                Reset design
+              </button>
+            </div>
+            <div class="tabs" aria-label="Workshop sections">
+              <button type="button" data-page="rig">Balloon</button>
+              <button type="button" data-page="signals">Controls</button>
+              <button type="button" data-page="weather">Launch</button>
+            </div>
+            <section id="rig" hidden>
+              <div class="grid">
+                <label>Latex balloon<select id="size"></select></label>
+                <label>Gas<select id="gas"></select></label>
+                <label
+                  >Fill (g)<input type="number" id="fill" required
+                /></label>
+                <label
+                  >Water (mL)<input type="number" id="water" required
+                /></label>
+              </div>
+              <div class="row">
+                <h3>Payload</h3>
+                <small id="mass"></small>
+              </div>
+              <div id="equipment"></div>
+            </section>
+            <section id="signals">
+              <div id="connections"></div>
+              <button type="button" id="copyRules" class="link">
+                Save control setup
+              </button>
+              <button type="button" id="pasteRules" class="link" hidden>
+                Apply saved setup
+              </button>
+            </section>
+            <section id="weather" hidden>
+              <label
+                >Launch time from sunset (s)<input
+                  id="offset"
+                  type="number"
+                  required
+              /></label>
+              <p id="when"></p>
+              <label
+                >Weather seed<input type="number" id="seed" required
+              /></label>
+              <button type="button" id="reroll">Try new weather</button>
+              <p>
+                The same seed keeps the same atmosphere when you change parts.
+                Positive times launch after sunset.
+              </p>
+            </section>
+            <label id="goalRow" hidden
+              >Target altitude (m)<input id="goal" type="number" required
+            /></label>
+            <p class="micro" id="summary"></p>
+            <button id="launch" type="submit" class="solid">
+              Launch flight ↑
+            </button>
+          </fieldset>
+        </form>
+        <section class="card inset" id="data">
+          <div class="row">
+            <h2>Instruments</h2>
+            <small id="comparison"></small>
+          </div>
+          <canvas id="trace" aria-label="Altitude over time"></canvas>
+          <div id="metrics"></div>
+          <details>
+            <summary>Flight report</summary>
+            <div id="report"></div>
+          </details>
+          <details>
+            <summary>How it works</summary>
+            <p>
+              Start with a reference flight. Change one thing and launch. The
+              dashed line shows your last flight in this assignment. Select a
+              flight event to jump to that moment.
+            </p>
+            <p>
+              A leaky bottle gets lighter, so the balloon climbs faster. A valve
+              can bleed gas to slow the climb. Both can respond to the same
+              instrument. Optical triggers fire on a falling signal.
+            </p>
+            <p>
+              The view is a simulation. Only a powered camera records footage.
+              The horizon assumes a clear ocean at equinox near 47° N. Air
+              conditions stay fixed to your seed. Flights run up to 15 simulated
+              minutes.
+            </p>
+            <p>
+              This game uses simplified physics. It is unsuitable for planning
+              real launches.
+            </p>
+          </details>
+        </section>
+      </div>
+    </main>
+    <dialog id="dialog">
+      <div class="row">
+        <h2 id="dialogTitle"></h2>
+        <button id="close" aria-label="Close dialog">Close</button>
+      </div>
+      <div id="contents"></div>
+    </dialog>
+  </body>
+</html>

@@ -39,7 +39,7 @@ def _request(*, gas="helium", payloads=("camera",)):
 
 def _point(*, landed=False, crashed=False):
     return TelemetryPoint(
-        time_s=120.0,
+        time_s=120.0 if landed else 60.0,
         altitude_m=0.0 if landed else 4300.0,
         velocity_mps=-0.2 if landed else -2.0,
         gas_volume_m3=1.0,
@@ -71,29 +71,36 @@ def test_first_flight_requires_confirmed_recovery():
     assert mission.reward == 0
 
 
-def test_confirmed_recovery_completes_first_flight():
+def test_stationary_payload_cannot_earn_recovery_reward():
     mission = _evaluate(_request(), (_point(landed=True),))
+
+    assert not mission.completed
+    assert mission.reward == 0
+
+
+def test_confirmed_recovery_completes_first_flight():
+    mission = _evaluate(_request(), (_point(), _point(landed=True),))
 
     assert mission.completed
     assert mission.reward == 500
 
 
 def test_crash_does_not_pass_even_if_landing_flag_is_present():
-    mission = _evaluate(_request(), (_point(landed=True, crashed=True),))
+    mission = _evaluate(_request(), (_point(), _point(landed=True, crashed=True),))
 
     assert not mission.completed
     assert mission.reward == 0
 
 
 def test_first_flight_does_not_prescribe_a_special_lifting_gas():
-    mission = _evaluate(_request(gas="hot_air"), (_point(landed=True),))
+    mission = _evaluate(_request(gas="hot_air"), (_point(), _point(landed=True),))
 
     assert mission.completed
     assert mission.reward == 500
 
 
 def test_missing_camera_fails_standard_required_payload_check():
-    mission = _evaluate(_request(payloads=("none",)), (_point(landed=True),))
+    mission = _evaluate(_request(payloads=("none",)), (_point(), _point(landed=True),))
 
     assert not mission.completed
     assert mission.reward == 0
