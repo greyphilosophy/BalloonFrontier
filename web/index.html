@@ -27,8 +27,8 @@
           </div>
         </div>
         <nav>
-          <button id="journal">Logbook</button
-          ><button id="library">Blueprints</button>
+          <button id="journal" disabled>Logbook</button
+          ><button id="library" disabled>Blueprints</button>
         </nav>
       </div>
     </header>
@@ -46,7 +46,11 @@
           <div class="scene">
             <canvas id="scene" aria-label="Flight replay"></canvas>
             <div class="hud row">
-              <button id="view" title="Switch between horizon and flight path">
+              <button
+                id="view"
+                disabled
+                title="Switch between horizon and flight path"
+              >
                 Horizon ⇄</button
               ><span id="alt"></span>
             </div>
@@ -60,6 +64,7 @@
               <div>
                 <input
                   id="seek"
+                  disabled
                   type="range"
                   min="0"
                   max="0"

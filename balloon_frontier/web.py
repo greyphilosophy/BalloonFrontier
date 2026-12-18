@@ -1,6 +1,7 @@
 """Run the browser game and Discord Activity on the same origin."""
 
 import asyncio
+import json
 import os
 from pathlib import Path
 
@@ -21,7 +22,7 @@ ASSETS = (
 
 def create_app():
     app = web.Application(client_max_size=4096)
-    slots = asyncio.Semaphore(2)
+    pending: dict[str, asyncio.Task] = {}
 
     async def config(request):
         return web.json_response(
@@ -38,13 +39,18 @@ def create_app():
             raise web.HTTPBadRequest(
                 text="Invalid blueprint. Check the parts and control settings."
             )
-        if slots.locked():
-            raise web.HTTPServiceUnavailable(
-                text="Both launch pads are busy. Try again in a moment."
-            )
-        async with slots:
-            result = await asyncio.to_thread(fly, design)
-        return web.json_response(result)
+        # A group joining the same Activity or opening a challenge together
+        # needs just one calculation. A departing player must not cancel it.
+        key = json.dumps(design, sort_keys=True)
+        if key not in pending:
+            if len(pending) >= 2:
+                raise web.HTTPServiceUnavailable(
+                    text="Both launch pads are busy. Try again in a moment."
+                )
+            task = asyncio.create_task(asyncio.to_thread(fly, design))
+            pending[key] = task
+            task.add_done_callback(lambda _: pending.pop(key, None))
+        return web.json_response(await asyncio.shield(pending[key]))
 
     async def asset(request):
         return web.FileResponse(

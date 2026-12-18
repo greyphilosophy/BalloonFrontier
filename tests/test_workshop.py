@@ -215,3 +215,71 @@ def test_activity_button_is_opt_in(monkeypatch):
         response.launch_activity.assert_awaited_once_with()
 
     asyncio.run(run())
+
+
+def test_heated_grounded_balloon_survives_extended_bleed():
+    import json
+
+    result = fly(
+        design(
+            mission="free",
+            parts=["battery", "valve", "electric_heater"],
+            water=0,
+            drain=signal(),
+            gas="air",
+            fill=2500,
+            vent=signal("launch", 0, 900),
+        )
+    )
+    assert result["status"] == "No liftoff"
+    assert result["points"][-1]["gas"] > 0
+    json.dumps(result, allow_nan=False)
+
+
+def test_large_envelope_does_not_accelerate_past_wind_and_diverge():
+    result = fly(
+        design(
+            mission="free",
+            size="s70",
+            gas="hydrogen",
+            fill=1500,
+            seed=2354153409,
+            parts=["battery", "electric_heater", "valve"],
+            water=0,
+            drain=signal(),
+            vent=signal("launch", 0, 900),
+        )
+    )
+    assert result["peak"] > 0
+    assert all(abs(p["x"]) < 100_000 for p in result["points"])
+
+
+def test_concurrent_activity_opens_share_one_simulation(monkeypatch):
+    from threading import Event
+
+    release = Event()
+    calls = []
+    arrivals = []
+
+    def validate_and_track(blueprint):
+        validate(blueprint)
+        arrivals.append(blueprint)
+        if len(arrivals) == 4:
+            release.set()
+
+    def slow_flight(blueprint):
+        calls.append(blueprint)
+        assert release.wait(5)
+        return {"peak": 40}
+
+    monkeypatch.setattr("balloon_frontier.web.fly", slow_flight)
+    monkeypatch.setattr("balloon_frontier.web.validate", validate_and_track)
+
+    async def run():
+        async with TestClient(TestServer(create_app())) as client:
+            flights = [client.post("/api/flight", json=design()) for _ in range(4)]
+            for response in await asyncio.gather(*flights):
+                assert await response.json() == {"peak": 40}
+            assert len(calls) == 1
+
+    asyncio.run(run())

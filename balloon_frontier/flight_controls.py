@@ -92,5 +92,8 @@ class Controls:
                 )
             elif elapsed < rule.seconds - 1e-7 and not state.burst:
                 # Metered bleed independent of automatic relief or recovery venting.
-                state.gas_mass_kg -= min(state.gas_mass_kg * 0.99, 0.005 * dt)
+                # Use the same one-gram reserve as the passive relief valve.
+                # Heating an arbitrarily small mass makes the thermal step unstable.
+                available = max(0.0, state.gas_mass_kg - 0.001)
+                state.gas_mass_kg -= min(available, 0.005 * dt)
         self.previous_light = light

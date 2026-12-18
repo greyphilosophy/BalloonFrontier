@@ -176,7 +176,13 @@ def summarize(design, ticks, opened):
                     }[phase],
                 ]
             )
-        if i % 10 == 9 or i == 0 or i == len(ticks) - 1 or phase != previous:
+        if (
+            i % 10 == 9
+            or i == 0
+            or i == len(ticks) - 1
+            or phase != previous
+            or t in opened.values()
+        ):
             points.append(
                 dict(
                     t=t,

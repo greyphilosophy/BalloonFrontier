@@ -136,7 +136,7 @@ function landscape(c, w, h, point, run, prior) {
   );
   const ceiling = Math.max(115, run.peak, prior?.peak || 0);
   const x = (m) => 26 + ((w - 52) * Math.abs(m)) / range,
-    y = (m) => ground - (m * (ground - 48)) / ceiling;
+    y = (m) => ground - (m * (ground - 74)) / ceiling;
   function rect(x, y, w, h, color) {
     c.fillStyle = color;
     c.fillRect(x, y, w, h);
@@ -266,15 +266,21 @@ function landscape(c, w, h, point, run, prior) {
     rect(x(0), ground, x(350) - x(0), 3, "#8eeac5");
     rect(x(350), ground, w - x(350), 3, "#fa9c72");
     text("School", 12, ground + 17);
-    text("350 m limit", x(350), ground + 17, "center", 12, "#aff5d9");
+    text(
+      "350 m limit",
+      Math.max(122, x(350)),
+      ground + 17,
+      "center",
+      12,
+      "#aff5d9",
+    );
     line(x(350), ground - 34, x(350), ground + 6, "#aff5d9", 1.5, [3, 3]);
     let py = y(60),
       edge = x(150);
     rect(x(0), 0, edge - x(0), py, "#79e3ba29");
     line(x(0), py, edge, py, "#b3f5d6", 1.3, [4, 3]);
     line(edge, 0, edge, py, "#b3f5d6", 1.3, [4, 3]);
-    text("Photo zone", x(0) + 4, 16, "left", 12, "#ceffeb");
-    text("60 m", x(0) + 4, py - 11, "left", 11, "#ceffeb");
+    text("60 m photo zone", x(0) + 4, py - 11, "left", 11, "#ceffeb");
   } else text("Launch site", 12, ground + 17);
   function balloon(a, b) {
     c.save();

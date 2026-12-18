@@ -170,6 +170,7 @@ function configure() {
   }
   for (const tab of tabs) tab.onclick = () => page(tab.dataset.page);
   $("workshop").oninput = update;
+  $("water").onchange = update;
   $("workshop").addEventListener(
     "invalid",
     (e) => {
@@ -224,7 +225,9 @@ function update(e) {
       e &&
       e.target !== input &&
       ((part && (!$(part).checked || !$("battery").checked)) ||
-        (port === "drain" ? !+$("water").value : !$("valve").checked))
+        (port === "drain"
+          ? e.type === "change" && $("water").value === "0"
+          : !$("valve").checked))
     ) {
       input.value = "off";
     }
@@ -275,7 +278,7 @@ function update(e) {
       " g payload" +
       (changed ? " · Unsaved changes to rig" : ""),
   );
-  if (run) set("launch", changed ? "Launch new design ↑" : "Launch flight ↑");
+  set("launch", changed ? "Launch new design ↑" : "Launch flight ↑");
 }
 function dialog(title) {
   set("dialogTitle", title);
@@ -562,6 +565,7 @@ function jump(t) {
   pause();
   index = run.points.findIndex((p) => p.t >= t);
   if (index < 0) index = run.points.length - 1;
+  if (index < run.points.length - 1) set("play", "Resume");
   draw();
 }
 function draw() {
@@ -571,10 +575,16 @@ function draw() {
     end = run.points.at(-1);
   render($("scene"), $("trace"), run, prior, index, sky);
   set("view", sky ? "Horizon ⇄" : "Flight path ⇄");
-  set("alt", Math.round(p.h) + " m");
+  $("phase").parentElement.hidden = !sky;
+  set(
+    "alt",
+    Math.round(p.h) +
+      " m" +
+      (sky ? "" : " ↑ · " + Math.round(Math.abs(p.x)) + " m away"),
+  );
   const phase =
     p.z >= 1 ? "Above horizon" : p.z <= -1 ? "Below horizon" : "On horizon";
-  set("phase", sky ? phase : Math.round(Math.abs(p.x)) + " m from launch");
+  set("phase", phase);
   const opened = run.opened.drain;
   const left =
     opened === undefined
@@ -640,7 +650,8 @@ function play() {
     set("play", "Resume");
     return;
   }
-  if (index >= run.points.length - 1) index = 0;
+  if ($("play").textContent === "Replay" || index >= run.points.length - 1)
+    index = 0;
   step = Math.max(0.1, run.points.at(-1).t / 14);
   started = performance.now() - (run.points[index].t / step) * 1000;
   playing = requestAnimationFrame(frame);
@@ -654,6 +665,7 @@ $("view").onclick = () => {
 $("seek").oninput = () => {
   pause();
   index = +$("seek").value;
+  if (index < run.points.length - 1) set("play", "Resume");
   draw();
 };
 new ResizeObserver(draw).observe($("scene"));
@@ -694,6 +706,8 @@ function showFlight(kind) {
         d.seed,
     ),
   );
+  if (run.discoveries.length)
+    report.append(make("p", "Discoveries · " + run.discoveries.join(" · ")));
   if (run.burst) report.append(make("p", "The envelope burst."));
   if (run.fill !== d.fill)
     report.append(
@@ -775,7 +789,7 @@ async function simulate(d, kind) {
     showFlight(kind);
   } catch (err) {
     if (request !== sequence) return;
-    if (run) load(run.design);
+    if (run && kind !== "launch") load(run.design);
     notice("Flight unavailable. " + err.message);
   } finally {
     if (request === sequence) busy(false);

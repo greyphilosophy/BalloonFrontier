@@ -110,3 +110,21 @@ test("malformed share code gives a recoverable warning", async ({ page }) => {
   await expect(page.locator("#notice")).toContainText("Could not read");
   await expect(page.locator("#launch")).toBeEnabled();
 });
+
+test("a busy server preserves edited water and timer for retry", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator("#launch")).toBeEnabled();
+  await page.locator('[data-page="rig"]').click();
+  await page.locator("#water").fill("");
+  await page.locator("#water").fill("750");
+  await page.locator('[data-page="signals"]').click();
+  await expect(page.locator("#drain")).toHaveValue("timer");
+  await page.locator("#drainValue").fill("72");
+  await page.route("**/api/flight", (route) => route.fulfill({ status: 503 }));
+  await page.locator("#launch").click();
+  await expect(page.locator("#notice")).toContainText("busy");
+  await expect(page.locator("#drainValue")).toHaveValue("72");
+  await expect(page.locator("#water")).toHaveValue("750");
+});
