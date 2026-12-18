@@ -2,21 +2,18 @@
 
 ## How to play
 
-Start the [browser game](../README.md#play-the-flight-workshop). Every assignment starts with a reference flight. Use the mission title to switch at any time. Only your launches count toward your discoveries and personal records.
+[Open the workshop](../README.md#play-the-flight-workshop). A normal visit starts with an empty bench. Pick a balloon and fly whenever you like. A direct challenge link opens its replay.
 
-1. Pick **Balloon** to choose latex size, gas, water and equipment. The payload total includes a 50 g bottle when filled. The simulator limits unsafe fills for the selected envelope. Check the flight report for the actual fill.
-2. In **Controls**, connect either output to a trigger. A connection fits missing hardware automatically. Removing a required part disconnects that wire. Save a control setup to move the connections and water load between designs.
-3. **Launch** adjusts time relative to the last sliver of Sun disappearing on the ground. The weather seed stays fixed between changes until you reroll it or load another design.
-4. Launch a flight. Switch between the horizon and the flight path, scrub through the instruments or jump to events in the report. The path shows distance from the launch site. The plot below shows altitude over time. Dashed lines always belong to the preceding flight in the same assignment.
-5. Save the flown design, load it and launch a variation. Open **Logbook** for discoveries, recent flights and the longest sunset under the current seed. **Share challenge** creates a link or opens Discord's share dialog. **Blueprints** accepts both links and raw flight codes.
+1. **Workbench** — Add a latex envelope. The first selection suggests a helium fill. Edit the gas and grams per balloon, or increase the quantity to fly up to 12 matching envelopes. Attach equipment and water to the shared payload. The diagram shows the assembly and an estimate of available lift.
+2. **Hangar** — Save a design before or after a flight. Each save keeps a revision. Edit a revision or duplicate it under a new name. The old scenario balloons are here as example designs. Loading an example replaces the rig and launch settings and keeps your current goals.
+3. **Launch pad** — Choose a site, date, local solar time, weather profile and seed. Solar noon is 12:00 everywhere. Try the sunset shortcut, or investigate polar day and night in Tromsø. Keep the weather seed and profile fixed to test one change at a time.
+4. **Contracts** — Accept any combination of jobs, set a personal altitude target, or leave everything unchecked. Accepting or dropping work never changes the rig or launches a flight. Each accepted job has independent results. Completed goals receive a permanent check mark in the local log.
+5. **Logbook** — Every launch can earn discoveries, invention milestones and personal records. Revisit recent flights, load their designs and view the camera's highest recorded frame. Watching a replay earns no progress.
+6. **Research** — Record a weather profile at 500 m to unlock a wind switch. Land safely within 100 m of launch to unlock a descent switch. Both use a powered weather sensor. Shared designs retain working connections when their recipient has not yet unlocked the switches.
 
-| Assignment | What to try |
-| --- | --- |
-| The whole campus | Get high enough for the shot without drifting out of the recovery zone. |
-| One continuous sunset | Adjust ascent so the solar disc intersects the horizon for 440 uninterrupted seconds. |
-| A second sunset | Launch after dark. Can climbing lift the Sun back into view? |
-| Bring back the weather | Take a reading at 500 m or above and return the instruments within 15 minutes. |
-| Open skies | Set your own altitude target and challenge a friend to beat your peak. |
+Try flying a weather sensor through the cool marine layer and then through shifting winds. Compare the readings and event times. The simulator checks the measurements for an inversion and wind shear, regardless of any contracts. A camera, battery and leaky bottle can discover a long sunset on the very same flight.
+
+Use **Controls** to connect either output to a signal. Choosing a connection adds the required parts. Removing a required part disconnects the affected wire. Save a control setup to move its connections and water load between designs. In a replay, switch between the flight path and horizon, scrub through the instruments or jump to an event in the report. Dashed lines show the preceding flight.
 
 ## Design principles
 
@@ -27,11 +24,13 @@ Start the [browser game](../README.md#play-the-flight-workshop). Every assignmen
 
 ## Model and storage
 
-The workshop uses the Python flight service, including the existing weather column, thermal model, pressure relief, battery and quadcopter controller. Its assignments are independent of the legacy bot and CLI campaigns. The field is at sea level. The optical model assumes equinox near 47° N, a clear ocean, eastward positive drift and an ideal tracking sensor. Clouds and refraction do not obscure the disc. Launch time changes the view and sensor signals. It does not re-seed or advance atmospheric conditions.
+The workshop uses the Python flight service, including its thermal model, pressure relief, battery and quadcopter controller. Its progress is separate from the legacy bot and CLI campaigns. A cluster uses one equivalent envelope with the combined volume, shell mass and gas of the individual balloons. The simulator clamps each balloon's gas fill before scaling it up. The equipment and optional 50 g bottle fly once per cluster.
 
-Physics and scoring run every 0.1 s for up to 900 s. Replays retain one sample per second plus optical transitions, trigger times and the final sample. Mechanical triggers run without power. Optical and weather readings require a battery. The light and weather sensors are modeled as negligible loads. A bottle empties progressively more slowly. Gas bleed removes up to 5 g/s independently of automatic relief. These are game approximations. Do not plan a real launch with this simulator.
+Launch sites are sea-level reference fields. Their latitudes, a simplified seasonal solar model and eastward drift determine the light at the balloon. Launch time uses local solar time, independent of the device clock. The sky assumes a clear horizon with no atmospheric refraction. The seed determines the underlying weather column. The optional marine and wind profiles add a cool surface layer or stronger eastward flow aloft. These are simulated conditions, independent of real weather. The camera image is a rendered view of the simulation.
 
-The server holds no player accounts. Saved designs, controls and discoveries are local to the browser or Activity storage partition. If storage is unavailable they last only for the session. A versioned 46-character code includes the mission, launch settings, seed, parts and connections. Anyone with a code can copy it. The server checks the design and simulates it again. Updates to the physics may change earlier results. Challenges are asynchronous. Players do not share live controls or progress.
+Physics run every 0.1 s for up to 900 s. Replays retain one sample per second plus light transitions, triggers, the highest recorded camera frame and the last sample. Optical and weather signals require a battery. The light and weather sensors are modeled as negligible loads. The temperature and wind discoveries use recorded instrument samples. Wind measures the east–west component. A bottle empties progressively more slowly. Gas bleed removes up to 5 g/s independently of automatic relief. Do not plan a real launch with this game.
+
+The server holds no player accounts. Designs, controls, records, the 40 most recent launches and other progress are local to the browser or Activity storage partition. If storage is unavailable they last for the session. **Share flight** opens Discord sharing or creates a browser link. Paste a link or code into the Hangar. Version 2 codes are 56 characters and include the hardware, connections, launch settings and any goals. They include no player identity, discovery credit or scores. The original 46-character codes are still accepted. Physics updates may change replay outcomes. Challenges are asynchronous.
 
 ## Deploy the browser game and Discord Activity
 
