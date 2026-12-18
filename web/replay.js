@@ -12,10 +12,12 @@ function sunset(c, W, H, point) {
   if (!W || !H) return;
   const alt = point.z,
     top = alt + 1,
-    r = H * 0.207,
+    day = clamp((alt - 1) / 12),
+    night = clamp((-alt - 1) / 14),
+    r = H * (0.207 - 0.115 * day),
     Y = Math.round(H * 0.67),
     X = W * 0.5,
-    sy = Y - (alt * r) / radius;
+    sy = Math.max(H * 0.2, Y - (alt * r) / radius);
   const light = clamp(0.67 + (top / radius) * 0.35),
     visible = clamp((top / radius) * 2.9),
     elapsed = (now - lo) / 60;
@@ -40,6 +42,14 @@ function sunset(c, W, H, point) {
   sky.addColorStop(0.8, mix([118, 63, 99], [255, 143, 73], light));
   sky.addColorStop(1, mix([210, 90, 88], [255, 206, 108], light));
   fill(0, 0, W, Y, sky);
+  if (day || night) {
+    const tint = c.createLinearGradient(0, 0, 0, Y);
+    tint.addColorStop(0, day ? "#215382" : "#0d1635");
+    tint.addColorStop(1, day ? "#a7deeb" : "#34416a");
+    c.globalAlpha = day || night;
+    fill(0, 0, W, Y, tint);
+    c.globalAlpha = 1;
+  }
   for (let i = 0; i < 80; i++) {
     let sx = rand() * W,
       sy = rand() * Y * 0.65;
@@ -60,7 +70,12 @@ function sunset(c, W, H, point) {
       side = j % 2 ? W * 0.69 : -W * 0.12,
       x = side + rand() * W * 0.23 + elapsed * 0.82,
       y = rand() * Y * 0.84;
-    c.fillStyle = j % 3 ? "rgba(255,172,138,.17)" : "rgba(64,38,91,.2)";
+    c.fillStyle =
+      day > 0.5
+        ? "rgba(255,255,255,.22)"
+        : j % 3
+          ? "rgba(255,172,138,.17)"
+          : "rgba(64,38,91,.2)";
     c.beginPath();
     c.ellipse(x, y, length, rand() * 2.2 + 0.45, 0.015, 0, 2 * pi);
     c.fill();
@@ -82,6 +97,9 @@ function sunset(c, W, H, point) {
   sea.addColorStop(0.24, mix([49, 47, 93], [137, 78, 113], light));
   sea.addColorStop(1, "#131a37");
   fill(0, Y, W, H - Y, sea);
+  c.globalAlpha = day || night;
+  fill(0, Y, W, H - Y, day ? "#287197" : "#141a39");
+  c.globalAlpha = 1;
   for (let i = 0; i < 1050; i++) {
     const q = rand(),
       u = rand(),
@@ -90,7 +108,8 @@ function sunset(c, W, H, point) {
       v = Math.sin(now * 0.018 + q * 46 + i) * 0.5 + 0.5;
     const sparkle =
       Math.exp(-Math.pow((xx - X) / (r * (0.52 + q * 0.45)), 2)) *
-      (0.35 + 0.65 * visible);
+      (0.35 + 0.65 * visible) *
+      (1 - night);
     let len = rand() * (4 + q * 17);
     c.globalAlpha = (1 - q * 0.66) * (0.16 + v * 0.78);
     fill(
@@ -127,7 +146,7 @@ function sunset(c, W, H, point) {
   }
 }
 function landscape(c, w, h, point, run, prior) {
-  const campus = run.design.mission === "campus";
+  const campus = run.design.contracts.includes("campus");
   const ground = h - 33;
   const range = Math.max(
     480,
@@ -173,10 +192,17 @@ function landscape(c, w, h, point, run, prior) {
   }
 
   const sky = c.createLinearGradient(0, 0, 0, ground);
-  sky.addColorStop(0, "#224466");
-  sky.addColorStop(0.5, "#537c99");
-  sky.addColorStop(0.82, "#d99882");
-  sky.addColorStop(1, "#ffd392");
+  const light = Math.max(0, Math.min(1, (point.z + 3) / 6));
+  sky.addColorStop(0, mix([16, 22, 56], [34, 86, 138], light));
+  sky.addColorStop(0.5, mix([43, 53, 91], [104, 170, 202], light));
+  sky.addColorStop(
+    0.82,
+    point.z > 3 ? "#a6d3e7" : mix([61, 67, 106], [217, 152, 130], light),
+  );
+  sky.addColorStop(
+    1,
+    point.z > 3 ? "#e8f1e8" : mix([100, 82, 119], [255, 211, 146], light),
+  );
   rect(0, 0, w, h, sky);
   let seed = 457;
   const rand = () => {
@@ -184,12 +210,14 @@ function landscape(c, w, h, point, run, prior) {
     return seed / 4294967296;
   };
   const sx = w * 0.842,
-    sy = ground - 54;
+    sy = Math.max(h * 0.24, ground - 30 - 16 * point.z);
   let halo = c.createRadialGradient(sx, sy, 0, sx, sy, 82);
   halo.addColorStop(0, "#ffce78aa");
   halo.addColorStop(1, "#ffc27400");
-  disc(sx, sy, 82, halo);
-  disc(sx, sy, 16, "#ffe0a7");
+  if (point.z > -1) {
+    disc(sx, sy, 82, halo);
+    disc(sx, sy, 16, "#ffe0a7");
+  }
   for (let i = 0; i < 17; i++) {
     let a = rand() * w,
       b = ground - 23 - rand() * 68;
@@ -322,7 +350,17 @@ function landscape(c, w, h, point, run, prior) {
   }
   if (prior) path(prior.points, true);
   path(run.points, false);
-  balloon(x(point.x), y(point.h));
+  const count = run.design.count;
+  for (let i = 0; i < count; i++) {
+    c.save();
+    c.translate(x(point.x), y(point.h));
+    if (count > 1) c.scale(0.7, 0.7);
+    const u = (i - (count - 1) / 2) * Math.min(15, 64 / count);
+    const v = -Math.abs(u) * 0.3;
+    line(0, 0, u, v, "#ffdfad");
+    balloon(u, v);
+    c.restore();
+  }
 }
 function surface(canvas) {
   const W = canvas.clientWidth,
@@ -365,4 +403,8 @@ export function render(canvas, plot, run, prior, index, sky) {
   c.beginPath();
   c.arc(x(point), y(point), 4, 0, Math.PI * 2);
   c.fill();
+}
+
+export function renderPhoto(canvas, point) {
+  sunset(...surface(canvas), point);
 }

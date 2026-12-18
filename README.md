@@ -11,7 +11,7 @@ python -m pip install -r requirements.txt
 python -m balloon_frontier.web
 ```
 
-Open [the workshop](http://127.0.0.1:8080). The first flight shows a balloon climbing too quickly to keep the Sun on the horizon. Change the water bottle timer, launch again and compare the two paths. Try wiring the camera to the drain.
+Open [the workshop](http://127.0.0.1:8080). Start with an empty workbench. Add one or more balloons, adjust the fill, attach equipment and choose a launch site and time. Contracts are optional. Discoveries and inventions count on every flight. The Hangar contains examples, including the sunset balloon with its leaky bottle.
 
 [Play guide, Docker deployment and Discord Activity setup](docs/workshop.md) · [Design principles](docs/workshop.md#design-principles)
 
@@ -112,7 +112,7 @@ Flights earn medals based on the peak altitude achieved. Medals provide quick vi
 
 These thresholds were calibrated to match real achievable altitudes across all balloon size and gas combinations.
 
-## Missions
+## Missions in the CLI and menu bot
 
 Each flight can be assigned 1–3 missions selected from the mission pool. Mission selection is deterministic — the same launch configuration always produces the same missions. Missions are filtered by launch site and required payloads so the player only receives missions their balloon can perform.
 

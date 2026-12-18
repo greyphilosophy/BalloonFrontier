@@ -8,6 +8,7 @@ from pathlib import Path
 from aiohttp import web
 
 from balloon_frontier.workshop import fly, options, validate
+from balloon_frontier.launch_sky import make_sky
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 ASSETS = (
@@ -16,6 +17,8 @@ ASSETS = (
     "style.css",
     "replay.js",
     "blueprint.js",
+    "bench.js",
+    "journal.js",
     "dist/activity.js",
 )
 
@@ -27,6 +30,15 @@ def create_app():
     async def config(request):
         return web.json_response(
             {**options(), "clientId": os.getenv("DISCORD_CLIENT_ID", "")}
+        )
+
+    async def sky(request):
+        try:
+            model = make_sky(request.query.get("site"), request.query.get("date"))
+        except ValueError:
+            raise web.HTTPBadRequest(text="Invalid site or date.")
+        return web.json_response(
+            {"sunset": model.sunset, "polarDay": model.height(43200, 0, 0) > -1}
         )
 
     async def launch(request):
@@ -59,6 +71,7 @@ def create_app():
         )
 
     app.router.add_get("/api/config", config)
+    app.router.add_get("/api/sky", sky)
     app.router.add_post("/api/flight", launch)
     app.router.add_get("/", asset)
     for name in ASSETS:

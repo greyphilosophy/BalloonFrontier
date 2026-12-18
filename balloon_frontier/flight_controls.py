@@ -1,26 +1,18 @@
 """Workshop instruments and one-shot connections, evaluated on physics ticks."""
 
 from dataclasses import dataclass, field
-from math import acos, asin, cos, pi, radians, sin, sqrt
+from math import acos, pi, sqrt
+
+from balloon_frontier.launch_sky import CLASSIC_SKY, Sky
+from balloon_frontier.wind import wind_vector
 
 from balloon_frontier.physics import atmosphere_pressure
 from balloon_frontier.simulation import SimulationState
 
-EARTH_RADIUS = 6_371_000
-LATITUDE_COS = cos(radians(46.98))
-SUN_RADIUS = radians(16 / 60)
-SET_ANGLE = acos(-sin(SUN_RADIUS) / LATITUDE_COS)
-
 
 def solar_height(time_s: float, altitude_m: float, east_m: float) -> float:
-    """Sun center in solar radii relative to the sea horizon at equinox.
-
-    Time zero is upper-limb disappearance on the ground. Positive drift is
-    eastward. This idealized optical model omits refraction and clouds.
-    """
-    angle = SET_ANGLE + pi * time_s / 43_200 + east_m / (EARTH_RADIUS * LATITUDE_COS)
-    dip = acos(EARTH_RADIUS / (EARTH_RADIUS + max(0, altitude_m)))
-    return (asin(LATITUDE_COS * cos(angle)) + dip) / SUN_RADIUS
+    """Compatibility clock for the original equinox blueprints."""
+    return CLASSIC_SKY.height(CLASSIC_SKY.sunset + time_s, altitude_m, east_m)
 
 
 def visible_percent(height: float) -> float:
@@ -39,6 +31,8 @@ SOURCES = {
     "camera": (1, 100, "camera"),
     "light": (1, 100, "light"),
     "pressure": (1, 1100, "weather_sensor"),
+    "wind": (1, 50, "weather_sensor"),
+    "descent": (1, 20, "weather_sensor"),
 }
 
 
@@ -57,6 +51,11 @@ class Connection:
             return state.time_s + 1e-7 >= self.threshold
         if self.source == "altitude":
             return state.altitude_m >= self.threshold
+        if self.source == "wind":
+            east, _ = wind_vector(state.altitude_m, state.time_s)
+            return abs(east) >= self.threshold
+        if self.source == "descent":
+            return state.has_lifted_off and state.velocity_mps <= -self.threshold
         if self.source == "pressure":
             return atmosphere_pressure(state.altitude_m) <= 100 * self.threshold
         if self.source in ("light", "camera"):
@@ -68,15 +67,16 @@ class Connection:
 
 @dataclass
 class Controls:
-    offset: int
+    clock: int
     connections: dict[str, Connection]
+    sky: Sky = CLASSIC_SKY
     opened: dict[str, float] = field(default_factory=dict)
     previous_light: float | None = None
 
     def act(self, state: SimulationState, dt: float, powered: bool):
         t = state.time_s
         light = visible_percent(
-            solar_height(t + self.offset, state.altitude_m, state.x_m)
+            self.sky.height(t + self.clock, state.altitude_m, state.x_m)
         )
         for port, rule in self.connections.items():
             if port not in self.opened:

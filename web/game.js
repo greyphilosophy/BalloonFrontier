@@ -1,5 +1,7 @@
-import { encode, decode, presets, rule, starter } from "./blueprint.js";
-import { render } from "./replay.js";
+import { drawBench } from "./bench.js";
+import { openJournal, research } from "./journal.js";
+import { encode, decode, presets, rule, blank, example } from "./blueprint.js";
+import { render, renderPhoto } from "./replay.js";
 
 const $ = (id) => document.getElementById(id);
 const set = (id, text) => ($(id).textContent = text);
@@ -42,6 +44,8 @@ const instruments = {
   ],
 };
 const signals = {
+  wind: "Wind speed",
+  descent: "Descent rate",
   off: "Disconnected",
   launch: "At launch",
   timer: "Timer",
@@ -51,6 +55,8 @@ const signals = {
   pressure: "Air pressure",
 };
 const thresholdNames = {
+  wind: "Wind (m/s)",
+  descent: "Fall rate (m/s)",
   timer: "Delay (s)",
   altitude: "At height (m)",
   camera: "Below light (%)",
@@ -58,6 +64,8 @@ const thresholdNames = {
   pressure: "Below (hPa)",
 };
 const defaults = {
+  wind: 6,
+  descent: 1,
   timer: 60,
   altitude: 100,
   camera: 90,
@@ -76,27 +84,33 @@ let cfg,
   started,
   step,
   sequence = 0;
-let book = { saved: [], finds: [], wins: {}, recent: [], best: {} };
-let persistent = true;
-try {
-  const saved = JSON.parse(localStorage.getItem("frontier-v1"));
-  if (
-    saved?.saved &&
-    saved?.finds &&
-    saved?.wins &&
-    saved?.best &&
-    saved?.recent
-  )
-    book = saved;
-} catch {
-  persistent = false;
-}
-function persist() {
-  try {
-    localStorage.setItem("frontier-v1", JSON.stringify(book));
-  } catch {
-    persistent = false;
-  }
+const journal = openJournal(() => localStorage),
+  book = journal.data,
+  persist = journal.persist;
+const hardwareFields = ["fill", "count", "water"];
+const launchFields = [
+  "date",
+  "clock",
+  "site",
+  "profile",
+  "seed",
+  "contracts",
+  "goal",
+];
+let plan = {},
+  parentDesign = null,
+  loading = true;
+const query = new URLSearchParams(location.search);
+if (embedded && query.get("platform") === "mobile")
+  document.documentElement.classList.add("discord-mobile");
+function solar(seconds) {
+  return [
+    Math.floor(seconds / 3600),
+    Math.floor(seconds / 60) % 60,
+    seconds % 60,
+  ]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
 }
 function notice(text) {
   set("notice", text);
@@ -114,8 +128,13 @@ function limit(field, [min, max]) {
   field.max = max;
 }
 function configure() {
-  for (const key of cfg.missions)
-    $("mission").add(new Option(presets[key].title, key));
+  for (const [key, [city, lat]] of Object.entries(cfg.sites))
+    $("site").add(
+      new Option(
+        city + " · " + Math.abs(lat) + "° " + (lat < 0 ? "S" : "N"),
+        key,
+      ),
+    );
   for (const key of cfg.sizes)
     $("size").add(
       new Option(
@@ -125,7 +144,7 @@ function configure() {
     );
   for (const key of cfg.gases)
     $("gas").add(new Option(key[0].toUpperCase() + key.slice(1), key));
-  for (const key in cfg.fields) limit($(key), cfg.fields[key]);
+  for (const key of hardwareFields) limit($(key), cfg.fields[key]);
   for (const [key, mass] of Object.entries(cfg.parts)) {
     const label = document.createElement("label"),
       box = document.createElement("input");
@@ -170,6 +189,8 @@ function configure() {
   }
   for (const tab of tabs) tab.onclick = () => page(tab.dataset.page);
   $("workshop").oninput = update;
+  $("size").onchange = () => chooseSize($("size").value);
+  $("gas").onchange = update;
   $("water").onchange = update;
   $("workshop").addEventListener(
     "invalid",
@@ -190,14 +211,14 @@ function wiring(port) {
 }
 function design() {
   const d = {
-    mission: $("mission").value,
+    ...plan,
     gas: $("gas").value,
     size: $("size").value,
     parts: Object.keys(cfg.parts).filter((key) => $(key).checked),
     drain: wiring("drain"),
     vent: wiring("vent"),
   };
-  for (const key in cfg.fields) d[key] = +$(key).value;
+  for (const key of hardwareFields) d[key] = +$(key).value;
   return d;
 }
 function setRules(d) {
@@ -207,14 +228,54 @@ function setRules(d) {
     $(port + "Seconds").value = d[port].seconds;
   }
 }
-function load(d) {
-  for (const field of ["mission", "gas", "size", ...Object.keys(cfg.fields)])
+function showBench() {
+  pause();
+  $("bench").hidden = false;
+  $("flight").hidden = $("data").hidden = true;
+}
+function chooseSize(size) {
+  const first = !$("gas").value;
+  $("size").value = size;
+  if (first && size) {
+    $("gas").value = "helium";
+    $("fill").value = {
+      s36: 85,
+      s55: 170,
+      s70: 350,
+      standard: 900,
+      s100: 950,
+      s150: 1600,
+    }[size];
+  }
+  if (!size) {
+    $("gas").value = "";
+    $("fill").value = 0;
+    $("count").value = 1;
+  }
+  update();
+}
+function load(d, parent = null) {
+  parentDesign = parent;
+  plan = Object.fromEntries(launchFields.map((k) => [k, d[k]]));
+  for (const field of ["gas", "size", ...hardwareFields])
     $(field).value = d[field];
   for (const key in cfg.parts) $(key).checked = d.parts.includes(key);
-  $("goalRow").hidden = d.mission !== "free";
   setRules(d);
-  set("brief", presets[d.mission].brief);
+  page("rig");
   update();
+}
+function unlocked(source) {
+  const study = research.find((r) => r.source === source);
+  return !study || book.finds.includes(study.finding);
+}
+function refreshSignals() {
+  for (const key of ["drain", "vent"]) {
+    for (const opt of $(key).options) {
+      opt.disabled = opt.value !== $(key).value && !unlocked(opt.value);
+      opt.textContent =
+        signals[opt.value] + (opt.disabled ? " · Research" : "");
+    }
+  }
 }
 function update(e) {
   // Removing hardware disconnects the affected wire, leaving other routes intact.
@@ -257,29 +318,108 @@ function update(e) {
     d.parts.reduce((n, k) => n + cfg.parts[k], 0) +
     (d.water ? d.water + cfg.bottle : 0);
   set("mass", mass + " g incl. water");
-  set(
-    "when",
-    d.offset === 0
-      ? "At sunset"
-      : clock(Math.abs(d.offset)) +
-          (d.offset < 0 ? " before" : " after") +
-          " ground sunset",
+  showBench();
+  refreshSignals();
+  const built = !!d.size;
+  const ready = !!(built && d.gas && d.fill > 0 && d.count > 0);
+  const shell = cfg.shells[d.size] || 0;
+  const n = Math.max(0, d.count || 0);
+  const volume = d.fill * n;
+  const lift = Math.round(
+    volume * ({ helium: 6.24, hydrogen: 13.37, air: 0 }[d.gas] || 0) -
+      mass -
+      n * shell,
   );
-  const changed = run && encode(run.design) !== encode(d);
+  for (const key of ["count", "fill", "gas"]) $(key).disabled = !built;
+  $("save").disabled = $("launch").disabled = loading || !ready;
+  $("add").hidden = built;
+  $("quickLaunch").hidden = !ready;
+  $("totals").hidden = !built;
+  $("last").hidden = !run;
+  set(
+    "mode",
+    !d.contracts.length
+      ? "Free flight"
+      : d.contracts.length === 1
+        ? "1 active goal"
+        : d.contracts.length + " active goals",
+  );
+  set(
+    "name",
+    parentDesign?.label || (built ? "Untitled design" : "Empty workbench"),
+  );
+  set(
+    "rigName",
+    built ? n + " × " + $("size").selectedOptions[0].text : "Assembly view",
+  );
+  set(
+    "rigCount",
+    built ? d.parts.length + " fitted" + (d.water ? " + water" : "") : "",
+  );
+  set("place", cfg.sites[d.site][0] + " · " + solar(d.clock));
+  set(
+    "conditions",
+    d.date +
+      " · " +
+      $("profile").querySelector('[value="' + d.profile + '"]').textContent,
+  );
+  set("padLabel", cfg.sites[d.site][0].split(",")[0] + "  ›");
+  set(
+    "hint",
+    !built
+      ? "Start with a balloon or pick a design from the Hangar."
+      : !ready
+        ? "Choose a gas and fill the envelope."
+        : lift <= 0
+          ? "Lift looks low. Try more gas, another balloon or a lighter payload."
+          : d.parts.some((p) =>
+                [
+                  "camera",
+                  "quadcopter",
+                  "light",
+                  "weather_sensor",
+                  "electric_heater",
+                ].includes(p),
+              ) && !d.parts.includes("battery")
+            ? "Add a battery to run the electrical equipment."
+            : "Lift estimate uses standard air. Actual lift depends on weather and fill limits.",
+  );
+  $("totals").replaceChildren(
+    ...[
+      ["Gas", volume + " g"],
+      ["Payload", mass + " g"],
+      ["Est. lift", (lift > 0 ? "+" : "") + lift + " g"],
+    ].map(([k, v]) => {
+      const dl = make("dl", "");
+      dl.append(make("dt", k), make("dd", v));
+      return dl;
+    }),
+  );
   set(
     "summary",
-    d.fill +
-      " g " +
-      d.gas +
-      " · " +
-      d.water +
-      " mL water · " +
-      mass +
-      " g payload" +
-      (changed ? " · Unsaved changes to rig" : ""),
+    !built
+      ? "Add a balloon to enable launch."
+      : d.contracts.length
+        ? d.contracts.map((key) => presets[key].title).join(" · ")
+        : "Free flight · Discoveries are always on",
   );
-  set("launch", changed ? "Launch new design ↑" : "Launch flight ↑");
+  set("launch", loading ? "Simulating…" : "Launch flight ↑");
+  $("brief").hidden = !d.contracts.length;
+  $("brief").replaceChildren(
+    ...d.contracts.map((k) => {
+      const p = make("p", "");
+      p.append(
+        make("b", presets[k].title + " · "),
+        k === "free" ? "Reach " + d.goal + " m." : presets[k].brief,
+      );
+      return p;
+    }),
+  );
+  drawBench($("craft"), d);
 }
+new ResizeObserver(() => {
+  if (cfg && !loading) drawBench($("craft"), design());
+}).observe($("craft"));
 function dialog(title) {
   set("dialogTitle", title);
   $("contents").replaceChildren();
@@ -287,11 +427,6 @@ function dialog(title) {
   return $("contents");
 }
 $("close").onclick = () => $("dialog").close();
-$("reset").onclick = () => load(starter($("mission").value));
-$("reroll").onclick = () => {
-  $("seed").value = crypto.getRandomValues(new Uint32Array(1))[0];
-  update();
-};
 $("copyRules").onclick = () => {
   if (!$("workshop").reportValidity()) return;
   const d = design();
@@ -317,125 +452,385 @@ $("pasteRules").onclick = () => {
   setRules(s);
   update();
 };
-function record(r) {
-  const d = r.design;
-  const entry = {
-    code: encode(d),
-    label: presets[d.mission].title + " · " + d.fill + " g · " + resultText(r),
-  };
-  if (r.won) book.wins[d.mission] = entry;
-  book.finds = [...new Set([...book.finds, ...r.discoveries])];
-  book.recent = [
-    entry,
-    ...book.recent.filter((item) => item.code !== entry.code),
-  ].slice(0, 10);
-  if (d.mission === "sunset" && r.best > (book.best[d.seed]?.seconds || 0))
-    book.best[d.seed] = { ...entry, seconds: r.best };
-  persist();
+function close() {
+  $("dialog").close();
 }
-function entryRow(parent, item, remove = false) {
-  const row = make("div", "");
-  row.className = "log";
-  row.append(
-    make("strong", item.label),
-    make("br", ""),
-    button("Load & replay", () => {
-      $("dialog").close();
-      restore(item.code);
+$("add").onclick = () => {
+  const box = dialog("Choose a balloon");
+  box.append(
+    make(
+      "p",
+      "Pick a latex envelope. You can adjust the gas and fill on the bench.",
+    ),
+  );
+  const list = make("div", "");
+  list.className = "grid";
+  for (const k of cfg.sizes) {
+    const b = button(
+      k === "standard" ? "Standard · 10 m³" : k.slice(1) + " inches",
+      () => {
+        close();
+        page("rig");
+        chooseSize(k);
+      },
+    );
+    b.append(make("small", cfg.shells[k] + " g shell"));
+    list.append(b);
+  }
+  box.append(list);
+};
+$("reset").onclick = () => {
+  const reset = () => {
+    load({ ...blank(), ...plan });
+    notice("");
+  };
+  if (!design().size && !design().parts.length && !design().water)
+    return reset();
+  const box = dialog("Clear this workbench?");
+  box.append(
+    make(
+      "p",
+      "This removes the current hardware and wiring. Saved designs, contracts and launch settings stay in place.",
+    ),
+    button("Clear hardware", () => {
+      close();
+      reset();
     }),
   );
-  if (remove)
+};
+$("contracts").onclick = () => {
+  const box = dialog("Mission board");
+  box.append(
+    make(
+      "p",
+      "Choose any combination or fly without a contract. A flight can earn discoveries either way.",
+    ),
+  );
+  const options = [];
+  const goal = make("input", "");
+  goal.type = "number";
+  limit(goal, cfg.fields.goal);
+  goal.value = plan.goal;
+  goal.required = true;
+  goal.setAttribute("aria-label", "Target altitude in metres");
+  for (const key of cfg.contracts) {
+    const c = make("input", "");
+    c.type = "checkbox";
+    c.value = key;
+    c.checked = plan.contracts.includes(key);
+    c.id = "contract-" + key;
+    options.push(c);
+    const label = make("label", "");
+    label.className = "option";
+    label.append(
+      c,
+      make("strong", presets[key].title + (book.wins[key] ? " ✓" : "")),
+      make("small", presets[key].brief),
+    );
+    box.append(label);
+    if (key === "free") {
+      goal.hidden = !c.checked;
+      c.onchange = () => (goal.hidden = !c.checked);
+      box.append(goal);
+    }
+  }
+  const row = make("div", "");
+  row.className = "row";
+  const apply = button("Apply goals", () => {
+    if (!goal.hidden && !goal.reportValidity()) return;
+    plan = {
+      ...plan,
+      contracts: options.filter((c) => c.checked).map((c) => c.value),
+      goal: goal.hidden ? plan.goal : +goal.value,
+    };
+    close();
+    update();
+  });
+  apply.className = "solid";
+  row.append(
+    button("Fly without goals", () => {
+      plan = { ...plan, contracts: [] };
+      close();
+      update();
+    }),
+    apply,
+  );
+  box.append(row);
+};
+let forecast = 0;
+async function showDusk() {
+  const n = ++forecast;
+  $("dusk").hidden = true;
+  set("when", "");
+  if (!$("date").validity.valid) return;
+  try {
+    const response = await fetch(
+      "/api/sky?" +
+        new URLSearchParams({ site: $("site").value, date: $("date").value }),
+    );
+    if (!response.ok) throw Error();
+    const { sunset, polarDay } = await response.json();
+    if (n !== forecast) return;
+    set(
+      "when",
+      sunset === null
+        ? polarDay
+          ? "Midnight sun · no sunset"
+          : "Polar night · no sunrise"
+        : "Sunset · " + solar(sunset),
+    );
+    $("dusk").hidden = sunset === null;
+    $("dusk").onclick = () => ($("time").value = solar(sunset - 120));
+  } catch {
+    if (n === forecast) set("when", "Sunset estimate unavailable.");
+  }
+}
+$("pad").onclick = $("padQuick").onclick = () => {
+  for (const key of ["site", "date", "profile", "seed"])
+    $(key).value = plan[key];
+  $("time").value = solar(plan.clock);
+  $("launchPad").showModal();
+  showDusk();
+};
+$("site").onchange = $("date").onchange = showDusk;
+$("cancelPad").onclick = () => $("launchPad").close();
+$("reroll").onclick = () =>
+  ($("seed").value = crypto.getRandomValues(new Uint32Array(1))[0]);
+$("padForm").onsubmit = (e) => {
+  e.preventDefault();
+  plan = {
+    ...plan,
+    site: $("site").value,
+    date: $("date").value,
+    clock: $("time").valueAsNumber / 1000,
+    seed: +$("seed").value,
+    profile: $("profile").value,
+  };
+  $("launchPad").close();
+  update();
+};
+function entryRow(box, item, { saved = false } = {}) {
+  const row = make("div", "");
+  row.className = "log";
+  row.append(make("strong", item.label), make("br", ""));
+  if (saved) {
     row.append(
-      button("Remove", () => {
+      make("small", "Revision " + (item.revision || 1)),
+      make("br", ""),
+      button("Edit", () => {
+        close();
+        load(decode(item.code), item);
+      }),
+      button("Duplicate", () => {
+        close();
+        load(decode(item.code), { label: item.label + " copy", revision: 0 });
+      }),
+      button("Remove", (e) => {
+        if (e.target.textContent === "Remove") {
+          e.target.textContent = "Confirm removal";
+          return;
+        }
         book.saved = book.saved.filter((v) => v !== item);
         persist();
         row.remove();
       }),
     );
-  parent.append(row);
+  } else {
+    row.append(
+      button("Replay", () => {
+        close();
+        restore(item.code, false, "log");
+      }),
+      button("Use design", () => {
+        close();
+        load(decode(item.code));
+      }),
+    );
+    if (item.frame != null)
+      row.append(
+        button("View photo", async () => {
+          close();
+          await restore(item.code, true, "log");
+        }),
+      );
+  }
+  box.append(row);
 }
 $("library").onclick = () => {
-  const box = dialog("Blueprints");
+  const box = dialog("Hangar");
   box.append(
     make(
       "p",
-      persistent
-        ? "Saved on this device. Load a flight to copy and modify it."
-        : "Storage unavailable. Saves will last for this session only.",
+      journal.persistent
+        ? "Saved on this device. Each save keeps the previous revision."
+        : "Storage unavailable. Saves last for this session only.",
     ),
   );
-  const code = document.createElement("input");
+  const code = make("input", "");
   code.placeholder = "Paste a flight code or link";
   code.setAttribute("aria-label", "Flight code");
   box.append(
     code,
     button("Open flight", () => {
-      $("dialog").close();
+      close();
       restore(code.value.trim().split("#").at(-1));
     }),
   );
-  for (const item of book.saved) entryRow(box, item, true);
+  for (const item of book.saved) entryRow(box, item, { saved: true });
+  box.append(
+    make("h3", "Example designs"),
+    make(
+      "p",
+      "Load a design with its launch settings. Your current contracts stay in place.",
+    ),
+  );
+  const names = {
+    campus: "School photographer",
+    sunset: "Leaky bottle",
+    encore: "Twilight camera",
+    sounding: "Weather station",
+    free: "Camera carrier",
+  };
+  for (const [key, name] of Object.entries(names)) {
+    box.append(
+      button(name, () => {
+        close();
+        const rig = example(key);
+        load(
+          { ...rig, contracts: plan.contracts, goal: plan.goal },
+          { label: name, revision: 0 },
+        );
+        if (key === "sunset" || key === "sounding") page("signals");
+      }),
+    );
+  }
 };
 $("save").onclick = () => {
-  const box = dialog("Save flown blueprint");
-  const name = document.createElement("input");
-  name.maxLength = 70;
-  name.value = presets[run.design.mission].title + " · " + resultText(run);
-  name.setAttribute("aria-label", "Blueprint name");
+  if (!$("workshop").reportValidity()) return;
+  const box = dialog("Save design");
+  const name = make("input", "");
+  name.setAttribute("aria-label", "Design name");
+  name.maxLength = 60;
+  name.value = parentDesign?.label || "Prototype " + (book.saved.length + 1);
+  const save = button("Save to hangar", () => {
+    if (!name.value.trim()) {
+      name.focus();
+      return;
+    }
+    parentDesign = journal.save(design(), name.value.trim());
+    close();
+    set("name", parentDesign.label);
+    notice(
+      journal.persistent
+        ? "Saved " + parentDesign.label + " · Revision " + parentDesign.revision
+        : "Saved for this session only.",
+    );
+  });
   box.append(
     make(
       "p",
-      "This saves the balloon, connections and weather from the displayed flight.",
+      "Keep the hardware, controls, launch conditions and optional goals together.",
     ),
     name,
-    button("Save copy", () => {
-      book.saved.unshift({
-        code: encode(run.design),
-        label: name.value.trim() || "Flight",
-      });
-      persist();
-      $("dialog").close();
-      notice(
-        persistent
-          ? "Saved to Blueprints."
-          : "Saved for this session only. Local storage unavailable.",
-      );
-    }),
+    save,
   );
   name.select();
 };
 $("journal").onclick = () => {
-  const box = dialog("Field logbook");
+  const box = dialog("Expedition log");
   box.append(
     make(
       "p",
-      Object.keys(book.wins).length +
-        " of 5 assignments complete · " +
+      book.flights +
+        " flights · " +
         book.finds.length +
-        " discoveries",
+        " discoveries · " +
+        book.inventions.length +
+        " inventions",
     ),
   );
-  for (const key of cfg.missions)
+  for (const [heading, entries] of [
+    ["Discoveries", book.finds],
+    ["Inventions", book.inventions],
+    ["Completed goals", Object.keys(book.wins).map((k) => presets[k]?.title)],
+  ]) {
     box.append(
-      button((book.wins[key] ? "✓ " : "") + presets[key].title, () => {
-        $("dialog").close();
-        start(key);
-      }),
+      make("h3", heading),
+      make("p", entries.join(" · ") || "None recorded yet."),
     );
+  }
+  if (Object.keys(book.records).length) {
+    box.append(make("h3", "Personal records"));
+    for (const [key, item] of Object.entries(book.records)) {
+      entryRow(box, {
+        ...item,
+        label:
+          {
+            peak: "Highest · ",
+            drift: "Farthest · ",
+            best: "Longest sunset · ",
+          }[key] + (key === "best" ? clock(item.score) : item.score + " m"),
+      });
+    }
+  }
+  if (book.best[plan.seed]) {
+    box.append(make("h3", "Longest sunset in this weather seed"));
+    entryRow(box, book.best[plan.seed]);
+  }
+  box.append(make("h3", "Recent flights"));
+  if (!book.recent.length)
+    box.append(
+      make("p", "Launch from your workbench to record the first expedition."),
+    );
+  for (const item of book.recent) entryRow(box, item);
+};
+$("research").onclick = () => {
+  const box = dialog("Research");
   box.append(
-    make("h3", "Discoveries"),
     make(
       "p",
-      book.finds.join(" · ") ||
-        "Launch your own design to start recording discoveries.",
+      "Fly experiments to unlock new signals. They can drive either valve on a later build.",
     ),
   );
-  if (book.best[run.design.seed]) {
-    box.append(make("h3", "Best sunset in this weather"));
-    entryRow(box, book.best[run.design.seed]);
+  for (const study of research) {
+    box.append(
+      make(
+        "h3",
+        study.title + (unlocked(study.source) ? " · Available" : " · Locked"),
+      ),
+      make("p", study.hint + " " + study.effect),
+    );
+    if (unlocked(study.source))
+      box.append(
+        button("Open controls", () => {
+          close();
+          page("signals");
+          $("signals").scrollIntoView({ block: "nearest" });
+        }),
+      );
   }
-  box.append(make("h3", "Recent designs"));
-  for (const item of book.recent) entryRow(box, item);
+  box.append(make("h3", "Atmospheric observations"));
+  for (const [find, hint] of [
+    [
+      "Temperature inversion",
+      "Can you find air that warms as you climb? Try the cool marine layer.",
+    ],
+    [
+      "Wind shear",
+      "Look for a change in wind between the ground and a higher layer.",
+    ],
+    [
+      "Second sunset",
+      "After sunset, can you climb fast enough to see the Sun return and set again?",
+    ],
+  ]) {
+    box.append(
+      make(
+        "p",
+        (book.finds.includes(find) ? "✓ " : "○ ") + find + " · " + hint,
+      ),
+    );
+  }
 };
 $("share").onclick = async () => {
   const code = encode(run.design);
@@ -443,7 +838,7 @@ $("share").onclick = async () => {
     try {
       await activity.share(
         code,
-        presets[run.design.mission].title +
+        "Balloon Frontier" +
           " · " +
           resultText(run) +
           ". Can you beat my flight?",
@@ -456,7 +851,7 @@ $("share").onclick = async () => {
   const value = embedded
     ? code
     : location.origin + location.pathname + "#" + code;
-  const box = dialog("Share challenge");
+  const box = dialog("Share flight");
   const input = document.createElement("input");
   input.readOnly = true;
   input.value = value;
@@ -473,7 +868,7 @@ $("share").onclick = async () => {
   box.append(
     make(
       "p",
-      "Open this in Blueprints to replay the same design in the same weather.",
+      "Open this in the Hangar to replay the same design in the same weather.",
     ),
     input,
     copy,
@@ -482,84 +877,55 @@ $("share").onclick = async () => {
 };
 
 function resultText(r) {
-  switch (r.design.mission) {
-    case "sunset":
-      return "Longest take · " + clock(r.best);
-    case "campus":
-      return r.status + " · " + r.drift + " m away";
-    case "encore":
-      return r.won
-        ? "Two sunsets"
-        : r.checks[0][1]
-          ? "Sun returned"
-          : "No return yet";
-    case "sounding":
-      return "Profile · " + r.sounding + " m";
-    default:
-      return "Peak · " + r.peak + " m";
-  }
+  if (r.design.contracts.includes("sunset"))
+    return "Longest take · " + clock(r.best);
+  if (r.design.contracts.includes("campus"))
+    return r.status + " · " + r.drift + " m away";
+  return r.status === "No liftoff" ? r.status : "Peak · " + r.peak + " m";
 }
 function explain(r) {
-  const d = r.design;
   if (r.status === "No liftoff")
-    return "No liftoff. Try adding lifting gas or reducing the payload.";
-  if (d.mission !== "free" && !d.parts.includes("battery"))
-    return "The instruments need a battery to record data.";
-  if (
-    ["sunset", "campus", "encore"].includes(d.mission) &&
-    !d.parts.includes("camera")
-  )
-    return "Fit a camera to capture this view.";
-  if (d.mission === "sunset") {
-    const gap = r.events.find((e, i) => i && e[1] === "Sun clears the horizon");
-    const delta =
-      prior && prior.design.seed === d.seed ? r.best - prior.best : null;
-    const change =
-      delta === null
-        ? ""
-        : " " + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " s vs last.";
-    const opened =
-      r.opened.drain === undefined
-        ? ""
-        : "Drain opened at " + clock(r.opened.drain) + ". ";
-    return (
-      opened +
-      (gap
-        ? "The Sun rose clear at " + clock(gap[0]) + ", resetting the clock."
-        : r.won
-          ? "You kept the Sun on the horizon."
-          : "Try changing the climb rate or launch time.") +
-      change
+    return "Try more lifting gas, a larger envelope or less payload.";
+  const d = r.design;
+  const lines = [r.status + " · " + r.drift + " m from launch."];
+  if (r.opened.drain !== undefined)
+    lines.push("Drain opened at " + clock(r.opened.drain) + ".");
+  if (r.opened.vent !== undefined)
+    lines.push("Gas bleed at " + clock(r.opened.vent) + ".");
+  if (r.best > 0) {
+    const gap = r.events.find(
+      ([t, label], i) => i && label === "Sun clears the horizon",
     );
+    if (gap)
+      lines.push(
+        "The Sun rose clear at " + clock(gap[0]) + ", resetting the clock.",
+      );
+    if (!d.contracts.includes("sunset"))
+      lines.push("Sunset take · " + clock(r.best) + ".");
+    if (
+      prior?.best &&
+      prior.design.seed === d.seed &&
+      prior.design.profile === d.profile
+    ) {
+      const delta = r.best - prior.best;
+      lines.push((delta >= 0 ? "+" : "") + delta.toFixed(1) + " s vs last.");
+    }
   }
-  if (d.mission === "campus")
-    return (
-      "Highest photo near school was " +
-      r.photo +
-      " m. " +
-      (r.won
-        ? "You got the shot and brought it home."
-        : r.photo < 60
-          ? "Can you climb faster before drifting away?"
-          : "Can you shorten the flight without losing the shot?")
-    );
-  if (d.mission === "encore")
-    return r.won
-      ? "Your climb brought the Sun back into view. Find its return in the flight report."
-      : "Launch just after dark and climb quickly to see farther over the horizon.";
-  if (d.mission === "sounding")
-    return !d.parts.includes("weather_sensor")
-      ? "Fit a weather sensor."
-      : r.won
-        ? "Profile recovered. Check the instruments along the way."
-        : "Try a longer valve opening once you have a reading at 500 m.";
-  return (
-    r.status +
-    " · " +
-    r.drift +
-    " m from launch. " +
-    (r.burst ? "The balloon burst." : "Try your design in new weather.")
-  );
+  if (d.contracts.includes("campus"))
+    lines.push("Best photo near school · " + r.photo + " m.");
+  if (d.contracts.includes("sounding"))
+    lines.push("Weather profile · " + r.sounding + " m.");
+  if (
+    d.contracts.some((k) => ["sunset", "encore", "campus"].includes(k)) &&
+    (!d.parts.includes("camera") || !d.parts.includes("battery"))
+  )
+    lines.push("Fit a camera and a battery to record images.");
+  if (
+    d.contracts.includes("sounding") &&
+    (!d.parts.includes("weather_sensor") || !d.parts.includes("battery"))
+  )
+    lines.push("Fit a weather sensor and a battery.");
+  return lines.join(" ");
 }
 function jump(t) {
   pause();
@@ -569,7 +935,7 @@ function jump(t) {
   draw();
 }
 function draw() {
-  if (!run) return;
+  if (!run || $("flight").hidden) return;
   const d = run.design,
     p = run.points[index],
     end = run.points.at(-1);
@@ -597,7 +963,9 @@ function draw() {
   set("clock", clock(p.t) + " / " + clock(end.t));
   set(
     "streak",
-    d.mission === "sunset" ? "Take " + clock(p.streak) : p.v + " m/s",
+    d.contracts.includes("sunset") || (sky && d.parts.includes("camera"))
+      ? "Take " + clock(p.streak)
+      : p.v + " m/s",
   );
   $("seek").value = index;
   $("seek").setAttribute("aria-valuetext", clock(p.t));
@@ -611,6 +979,7 @@ function draw() {
   if (p.battery > 0) {
     if (d.parts.includes("weather_sensor"))
       values.push(
+        ["E–W wind", p.wind + " m/s"],
         ["Pressure", p.pressure + " hPa"],
         ["Air", p.temperature + " °C"],
       );
@@ -669,26 +1038,87 @@ $("seek").oninput = () => {
   draw();
 };
 new ResizeObserver(draw).observe($("scene"));
-function showFlight(kind) {
+$("return").onclick = () => {
+  showBench();
+  update();
+};
+$("last").onclick = () => showFlight("last");
+function photo() {
+  pause();
+  const at = run.points.findIndex((p) => p.t === run.frame);
+  if (at < 0) return;
+  const box = dialog("Flight photograph");
+  const picture = make("canvas", "");
+  picture.className = "picture";
+  const p = run.points[at];
+  box.append(
+    picture,
+    make(
+      "p",
+      cfg.sites[run.design.site][0] +
+        " · " +
+        clock(p.t) +
+        " into flight · " +
+        p.h +
+        " m",
+    ),
+  );
+  renderPhoto(picture, p);
+}
+$("photo").onclick = photo;
+function showFlight(kind, fresh = []) {
+  pause();
+  $("bench").hidden = true;
+  $("quickLaunch").hidden = true;
+  $("flight").hidden = $("data").hidden = false;
   const d = run.design;
-  sky = ["sunset", "encore"].includes(d.mission);
+  sky =
+    d.contracts.some((k) => ["sunset", "encore"].includes(k)) || run.best > 30;
   $("seek").max = run.points.length - 1;
+  const done = Object.values(run.contracts).filter(
+    (result) => result.won,
+  ).length;
   const label =
-    kind === "launch"
-      ? run.won
-        ? "Challenge cleared"
-        : "Try again"
-      : kind === "reference"
-        ? "Reference flight"
-        : "Shared replay";
+    kind === "log"
+      ? "Logbook replay"
+      : kind === "replay"
+        ? "Shared replay"
+        : kind === "last"
+          ? "Last flight"
+          : !d.contracts.length
+            ? "Free flight"
+            : done + " / " + d.contracts.length + " goals met";
   set("score", resultText(run));
   set("status", label);
-  $("status").classList.toggle("won", run.won);
+  $("status").classList.toggle("won", !!run.won);
   set("lesson", explain(run));
+  const results = $("results");
+  results.replaceChildren();
+  for (const [key, entry] of Object.entries(run.contracts)) {
+    results.append(
+      make(
+        "p",
+        (entry.won ? "✓ " : "○ ") +
+          presets[key].title +
+          " · " +
+          (entry.won
+            ? "Completed"
+            : entry.checks
+                .filter(([, ok]) => !ok)
+                .map(([task]) => task)
+                .join(" · ")),
+      ),
+    );
+  }
+  if (fresh.length)
+    results.append(make("p", "New in the logbook · " + fresh.join(" · ")));
+  for (const study of research)
+    if (fresh.includes(study.finding))
+      results.append(make("p", "Research unlocked · " + study.title));
   set(
     "comparison",
     prior
-      ? prior.design.seed === d.seed
+      ? prior.design.seed === d.seed && prior.design.profile === d.profile
         ? "Dashed · previous flight"
         : "Dashed · different weather"
       : "Altitude over time",
@@ -708,8 +1138,10 @@ function showFlight(kind) {
   );
   if (run.discoveries.length)
     report.append(make("p", "Discoveries · " + run.discoveries.join(" · ")));
+  if (run.inventions.length)
+    report.append(make("p", "Inventions · " + run.inventions.join(" · ")));
   if (run.burst) report.append(make("p", "The envelope burst."));
-  if (run.fill !== d.fill)
+  if (run.fill !== d.fill * d.count)
     report.append(
       make("p", "The fill limit reduced the gas load to " + run.fill + " g."),
     );
@@ -733,12 +1165,11 @@ function showFlight(kind) {
     report.append(action);
   }
   for (const note of run.notes) report.append(make("p", note));
-  $("next").hidden = kind !== "launch" || !run.won;
+  $("photo").hidden = run.frame == null;
   index = sky
     ? run.points.findIndex((p) => p.t >= Math.min(260, run.points.at(-1).t / 2))
     : run.points.length - 1;
   draw();
-  update();
   if (kind === "launch") {
     $("flight").scrollIntoView({ block: "nearest" });
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -748,21 +1179,28 @@ function showFlight(kind) {
   }
 }
 function busy(value) {
+  loading = value;
   for (const id of [
-    "mission",
-    "play",
-    "share",
-    "save",
+    "pad",
+    "contracts",
+    "research",
     "journal",
     "library",
-    "next",
-    "seek",
+    "add",
+    "quickLaunch",
+    "return",
+    "share",
+    "photo",
+    "play",
     "view",
+    "seek",
   ])
-    $(id).disabled = value || (!run && id !== "mission");
+    $(id).disabled = value;
   $("workshop").querySelector("fieldset").disabled = value;
-  if (value) set("launch", "Simulating…");
-  else update();
+  if (value) {
+    $("save").disabled = true;
+    set("launch", "Simulating…");
+  }
 }
 async function simulate(d, kind) {
   const request = ++sequence;
@@ -778,55 +1216,44 @@ async function simulate(d, kind) {
       throw Error(
         res.status === 503
           ? "Launch pads busy. Try again in a moment."
-          : "Check your blueprint settings and try again.",
+          : "Check the blueprint settings and try again.",
       );
     const data = await res.json();
-    if (request !== sequence) return;
-    prior = run?.design.mission === d.mission ? run : null;
+    if (request !== sequence) return false;
+    prior = run;
     run = { ...data, design: d };
-    load(d);
-    if (kind === "launch") record(run);
-    showFlight(kind);
+    const fresh =
+      kind === "launch"
+        ? journal.record(run, cfg.sites[d.site][0] + " · " + resultText(run))
+        : [];
+    busy(false);
+    if (kind === "replay" || kind === "log") load(d);
+    else update();
+    showFlight(kind, fresh);
+    if (!journal.persistent)
+      notice("Storage unavailable. Progress will last for this session only.");
+    return true;
   } catch (err) {
-    if (request !== sequence) return;
-    if (run && kind !== "launch") load(run.design);
+    if (request !== sequence) return false;
+    busy(false);
+    update();
     notice("Flight unavailable. " + err.message);
-  } finally {
-    if (request === sequence) busy(false);
+    return false;
   }
 }
-function start(mission) {
-  const d = starter(mission);
-  load(d);
-  page(
-    mission === "sunset" || mission === "sounding"
-      ? "signals"
-      : mission === "encore"
-        ? "weather"
-        : "rig",
-  );
-  return simulate(d, "reference");
-}
-function restore(code) {
+async function restore(code, openPhoto = false, kind = "replay") {
   try {
     const d = decode(code);
-    page("rig");
-    return simulate(d, "replay");
+    if ((await simulate(d, kind)) && openPhoto && run.frame != null) photo();
   } catch {
     notice(
-      "Could not read this flight code. Choose a blueprint or start a new flight.",
+      "Could not read this flight code. Start a new design or open the Hangar.",
     );
   }
 }
-$("mission").onchange = () => start($("mission").value);
-$("next").onclick = () =>
-  start(
-    cfg.missions[
-      (cfg.missions.indexOf(run.design.mission) + 1) % cfg.missions.length
-    ],
-  );
 $("workshop").onsubmit = (e) => {
   e.preventDefault();
+  if (loading || $("launch").disabled) return;
   notice("");
   simulate(design(), "launch");
 };
@@ -847,9 +1274,9 @@ async function init() {
       code = new URLSearchParams(location.search).get("custom_id") || code;
     }
   }
-  load(starter("sunset"));
+  busy(false);
+  load(blank());
   if (code) await restore(code);
-  if (!run) await start("sunset");
 }
 init().catch(() =>
   notice("The workshop could not load. Check your connection and reload."),

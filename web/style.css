@@ -19,7 +19,18 @@
 }
 body {
   margin: 0;
-  padding-bottom: env(safe-area-inset-bottom);
+  --top: max(
+    var(--discord-safe-area-inset-top, 0px),
+    env(safe-area-inset-top, 0px)
+  );
+  --bottom: max(
+    var(--discord-safe-area-inset-bottom, 0px),
+    env(safe-area-inset-bottom, 0px)
+  );
+  padding: 0
+    var(--discord-safe-area-inset-right, env(safe-area-inset-right, 0px))
+    var(--bottom)
+    var(--discord-safe-area-inset-left, env(safe-area-inset-left, 0px));
 }
 button,
 input,
@@ -55,7 +66,7 @@ button {
 }
 button:disabled {
   opacity: 0.55;
-  cursor: wait;
+  cursor: default;
 }
 button:hover:not(:disabled) {
   background: #eee5dc;
@@ -103,8 +114,7 @@ nav,
 header {
   background: #25203d;
   color: var(--paper);
-  padding: calc(13px + env(safe-area-inset-top))
-    max(env(safe-area-inset-left), env(safe-area-inset-right)) 13px;
+  padding: calc(13px + var(--top)) 0 13px;
 }
 .brand {
   font-weight: 770;
@@ -139,36 +149,13 @@ nav button:hover:not(:disabled),
 .scene button:hover:not(:disabled) {
   background: #ffffff2b;
 }
-.intro {
-  display: flex;
-  align-items: center;
-  gap: 4%;
-  padding: 24px 3px;
-}
-.intro > div {
-  min-width: 42%;
-}
 .eyebrow {
   color: var(--warm);
-}
-#mission {
-  font-size: clamp(1.38rem, 2.4vw, 1.8rem);
-  letter-spacing: -0.045em;
-  font-weight: 790;
-  background: transparent;
-  border: none;
-  padding: 0;
-  margin: 0;
-  line-height: 1.2;
 }
 p {
   margin: 6px 0 12px;
   color: var(--muted);
   font-size: 0.94rem;
-}
-.intro p {
-  margin: 0;
-  max-width: 56ch;
 }
 .layout {
   display: grid;
@@ -281,11 +268,6 @@ details p {
   flex-wrap: wrap;
   gap: 7px;
 }
-#next {
-  background: var(--sea);
-  color: white;
-  margin-left: auto;
-}
 #trace {
   height: 70px;
   margin: 10px 0;
@@ -379,17 +361,13 @@ input[type="checkbox"] {
   border-bottom: 1px solid var(--border);
   padding-bottom: 12px;
 }
-#connections .grid,
-#goalRow {
+#connections .grid {
   display: grid;
   margin: 10px 0;
 }
 #connections .grid label:only-child,
 #connections .grid label[hidden] + label {
   grid-column: 1/-1;
-}
-#weather button {
-  margin-top: 10px;
 }
 #notice {
   margin-top: 12px;
@@ -399,7 +377,8 @@ input[type="checkbox"] {
 }
 dialog {
   width: min(92%, 530px);
-  max-height: 85dvh;
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 36px);
+  inset: var(--top) 0 var(--bottom);
   overflow: auto;
   color: inherit;
 }
@@ -425,10 +404,7 @@ dialog button {
   .wrap {
     max-width: 620px;
   }
-  .intro {
-    display: block;
-    padding: 15px 3px;
-  }
+
   .intro p {
     font-size: 0.88rem;
   }
@@ -523,5 +499,305 @@ dialog button {
   }
   #metrics {
     grid-template-columns: 1fr 1fr;
+  }
+}
+.discord-mobile body {
+  --top: max(
+    62px,
+    var(--discord-safe-area-inset-top, 0px),
+    env(safe-area-inset-top, 0px)
+  );
+}
+.intro {
+  padding: 22px 3px 18px;
+  align-items: center;
+}
+h1 {
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+.intro .row {
+  flex-shrink: 0;
+}
+#brief {
+  border-left: 3px solid #dd8444;
+  padding-left: 14px;
+  margin: 0 0 18px;
+}
+#brief p {
+  font-size: 0.9rem;
+  margin: 4px 0;
+}
+#mat {
+  height: clamp(244px, 27vw, 345px);
+  position: relative;
+  background: #202644;
+}
+#rigName,
+#rigCount {
+  position: absolute;
+  top: 16px;
+  font:
+    600 0.75rem ui-monospace,
+    monospace;
+  color: #f6eee0;
+  letter-spacing: 0.04em;
+  text-shadow: 0px 1px 3px #25203d;
+}
+#rigName {
+  left: 20px;
+}
+#rigCount {
+  right: 20px;
+}
+#add {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #ffcf83;
+  color: #35253f;
+  border-color: #ffda99;
+  padding: 12px 18px;
+  white-space: nowrap;
+  box-shadow: 0 5px 20px #14182c4f;
+}
+#add:hover {
+  background: #ffe6b6;
+}
+#totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+  gap: 8px;
+}
+#totals dd {
+  font-size: 1.13rem;
+}
+#totals dl + dl {
+  border-left: 1px solid var(--border);
+}
+#hint {
+  font-size: 0.86rem;
+  text-align: center;
+  margin: 5px 0 16px;
+}
+.padbar {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  font-size: 0.94rem;
+}
+.padbar p,
+.padbar h3 {
+  margin: 3px 0;
+}
+.padbar button {
+  flex-shrink: 0;
+}
+#rig .grid,
+#padForm .grid {
+  margin: 12px 0;
+}
+#padForm label {
+  display: block;
+  margin-top: 12px;
+  min-width: 0;
+}
+#padForm .grid label {
+  margin: 0;
+}
+#padForm input[type="time"],
+#padForm input[type="date"] {
+  padding-inline: 5px;
+  font-size: 0.91rem;
+  max-width: 100%;
+}
+#padForm .row {
+  flex-wrap: wrap;
+  gap: 3px;
+}
+#padQuick {
+  width: 100%;
+  margin: 18px 0 10px;
+  border-color: var(--border);
+  padding: 12px;
+}
+#padLabel {
+  color: var(--warm);
+}
+#results p {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--sea);
+}
+#contents .option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 12px;
+  padding: 10px 4px;
+  border-top: 1px solid var(--border);
+}
+.option small {
+  grid-column: 2/3;
+  font-weight: 450;
+}
+#contents .row {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+#contents button small {
+  display: block;
+  font-weight: 400;
+  margin: 3px;
+}
+.log strong {
+  overflow-wrap: anywhere;
+}
+#contents .picture {
+  height: 200px;
+  border-radius: 10px;
+  margin-top: 12px;
+}
+#notice:empty {
+  display: none;
+}
+#notice {
+  font-size: 0.87rem;
+}
+#equipment span {
+  font-size: 0.78rem;
+}
+#data {
+  grid-column: 1;
+}
+#workshop {
+  align-self: start;
+}
+@media (max-width: 830px) {
+  .intro {
+    padding: 15px 3px;
+  }
+  #mat {
+    height: clamp(174px, 46vw, 260px);
+  }
+  #rigName,
+  #rigCount {
+    top: 9px;
+    font-size: 0.65rem;
+    max-width: 44%;
+  }
+  #rigName {
+    left: 14px;
+  }
+  #rigCount {
+    right: 14px;
+  }
+  #hint {
+    margin: 3px 0 9px;
+  }
+  .padbar {
+    padding-top: 8px;
+  }
+  #data {
+    order: 3;
+  }
+  .intro .row {
+    gap: 6px;
+  }
+  .intro button {
+    font-size: 0.8rem;
+    padding: 7px;
+  }
+}
+@media (max-width: 535px) {
+  header {
+    padding-top: calc(var(--top) + 8px);
+    padding-bottom: 8px;
+  }
+  header .wrap {
+    gap: 4px;
+  }
+  .brand {
+    font-size: 0.92rem;
+  }
+  nav button {
+    font-size: 0.73rem;
+    padding: 5px;
+    min-height: 36px;
+  }
+  .intro {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 12px 3px;
+  }
+  .intro h1 {
+    font-size: 1.15rem;
+  }
+  .eyebrow {
+    font-size: 0.65rem;
+  }
+  #add {
+    padding: 9px 12px;
+  }
+  .intro button {
+    font-size: 0.75rem;
+    padding: 6px;
+    min-height: 36px;
+  }
+  .padbar {
+    font-size: 0.83rem;
+  }
+  .padbar button {
+    font-size: 0.78rem;
+  }
+  dialog {
+    padding: 14px;
+  }
+  #rig .grid {
+    gap: 8px;
+  }
+  #totals dd {
+    font-size: 0.95rem;
+  }
+}
+@media (max-width: 405px) {
+  .brand {
+    max-width: 116px;
+    line-height: 1;
+  }
+  .brand small {
+    font-size: 0.49rem;
+  }
+  .brand svg {
+    display: none;
+  }
+  #padForm .grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 360px) {
+  header nav button {
+    font-size: 0.68rem;
+    padding: 4px;
+  }
+  .intro .row {
+    width: 100%;
+  }
+  .intro button {
+    flex: 1;
+  }
+}
+
+#quickLaunch {
+  display: none;
+}
+@media (max-width: 830px) {
+  #quickLaunch {
+    display: block;
+    width: calc(100% - 28px);
+    margin: 0 14px 14px;
   }
 }

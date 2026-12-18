@@ -283,3 +283,110 @@ def test_concurrent_activity_opens_share_one_simulation(monkeypatch):
             assert len(calls) == 1
 
     asyncio.run(run())
+
+
+def expedition(**changes):
+    legacy = design()
+    legacy.pop("mission")
+    legacy.pop("offset")
+    return {
+        **legacy,
+        "clock": 64769,
+        "site": "aberdeen",
+        "date": "2026-03-20",
+        "profile": "seeded",
+        "contracts": [],
+        "count": 1,
+        **changes,
+    }
+
+
+def test_contracts_never_affect_physics_or_findings():
+    free = expedition(drain=signal("camera", 90))
+    first = fly(free)
+    assert first["contracts"] == {} and first["checks"] == [] and first["won"] is None
+    assert "Seven minutes of gold" in first["discoveries"]
+    assert "Camera as a switch" in first["inventions"]
+    assert first["frame"] in [p["t"] for p in first["points"]]
+    paid = fly({**free, "contracts": ["sunset", "free", "sounding"]})
+    assert paid["contracts"]["sunset"]["won"] and paid["contracts"]["free"]["won"]
+    assert not paid["contracts"]["sounding"]["won"]
+    for key in ["points", "opened", "discoveries", "inventions", "frame", "events"]:
+        assert first[key] == paid[key]
+
+
+@pytest.mark.parametrize(
+    "profile,phenomenon", [("marine", "Temperature inversion"), ("shear", "Wind shear")]
+)
+def test_discovery_depends_on_instrument_evidence(profile, phenomenon):
+    d = expedition(
+        profile=profile, water=0, drain=signal(), parts=["weather_sensor", "battery"]
+    )
+    result = fly(d)
+    assert "Weather profile" in result["discoveries"]
+    assert phenomenon in result["discoveries"]
+    assert not result["contracts"]
+    assert result["frame"] is None
+    dry = fly({**d, "parts": ["weather_sensor"]})
+    assert dry["peak"] > 500
+    assert phenomenon not in dry["discoveries"]
+    assert "Weather profile" not in dry["discoveries"]
+
+
+def test_weather_signal_and_cluster_in_free_flight():
+    result = fly(
+        expedition(
+            profile="shear",
+            parts=["battery", "weather_sensor"],
+            count=3,
+            fill=800,
+            drain=signal("wind", 7),
+        )
+    )
+    assert result["fill"] == 2400
+    assert "Cluster flight" in result["inventions"]
+    assert 0 < result["opened"]["drain"] < 900
+
+
+def test_geography_changes_sky_and_control_response():
+    from balloon_frontier.launch_sky import make_sky
+
+    summer = make_sky("tromso", "2026-06-21")
+    winter = make_sky("tromso", "2026-12-21")
+    assert summer.sunset is None and winter.sunset is None
+    assert summer.height(0, 0, 0) > 1 and winter.height(43200, 0, 0) < -1
+    result = fly(
+        expedition(site="tromso", date="2026-06-21", drain=signal("camera", 90))
+    )
+    assert result["best"] == 0 and result["opened"] == {}
+    assert "Borrowed daylight" not in result["discoveries"]
+
+
+def test_grounded_flight_gets_no_rewards():
+    result = fly(
+        expedition(fill=1, drain=signal("launch"), contracts=["free", "campus"])
+    )
+    assert result["status"] == "No liftoff"
+    assert not result["won"] and not result["discoveries"] and not result["inventions"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"date": "2026-02-29"},
+        {"site": "unknown"},
+        {"profile": "unknown"},
+        {"clock": 86400},
+        {"clock": -1},
+        {"count": 0},
+        {"count": 13},
+        {"contracts": ["sunset", "sunset"]},
+        {"contracts": [{}]},
+        {"contracts": "free"},
+        {"mission": "campus"},
+        {"discoveries": ["Bogus"]},
+    ],
+)
+def test_launch_pad_rejects_invalid_inputs(bad):
+    with pytest.raises(ValueError):
+        validate(expedition(**bad))
